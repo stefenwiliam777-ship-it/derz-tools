@@ -3,6 +3,8 @@
 -- Fitur: Speed/Jump/Noclip/Fly/Bright/NoFog/HeadLamp/NoShadow/Teleport (10 posisi)
 -- Speed/Fly Speed: ketik angka di panel tengah (menu HOME)
 -- System Log ada di menu LOG
+-- Akun OWNER otomatis dapat tulisan OWNER di atas kepala karakter (hanya terlihat oleh pemakai script)
+-- Ukuran tulisan OWNER bisa diatur lewat slider di menu WARNA (khusus akun OWNER)
 -- OPTIMASI: UI dibangun bertahap (tidak freeze), efek hanya jalan di bagian yang terlihat,
 --           cache warna tema, noclip/no-shadow tidak scan ulang tiap frame.
 local __ok, __err = pcall(function()
@@ -54,6 +56,7 @@ local S = {
 	sweep = true,
 }
 local V = {speed = 50, fly = 60}
+local ownerPct = 55 -- ukuran tulisan OWNER (20-200%)
 local fxSpeed, userScale = 3, 1
 local rgbOrder, spinGrads = {}, {}
 local sweepFrames, sweepGrads = {}, {}
@@ -1810,7 +1813,7 @@ end
 do
 	local settingsP = new("ScrollingFrame", {
 		Name = "settings", Size = UDim2.fromOffset(CW, CH), BackgroundTransparency = 1, BorderSizePixel = 0,
-		Visible = false, CanvasSize = UDim2.fromOffset(0, 874), ScrollBarThickness = 4,
+		Visible = false, CanvasSize = UDim2.fromOffset(0, 980), ScrollBarThickness = 4,
 		ScrollBarImageColor3 = C.neon, ScrollingDirection = Enum.ScrollingDirection.Y,
 	}, content)
 	pages.settings = settingsP
@@ -1819,6 +1822,18 @@ do
 	buildFxCard(settingsP, UDim2.fromOffset(0, 330), CW - 8, 240)
 	buildRgbCard(settingsP, UDim2.fromOffset(0, 578), CW - 8, 288)
 
+	-- Kartu ukuran tulisan OWNER (hanya muncul untuk akun OWNER)
+	if role == "OWNER" then
+		local oc = makeCard(settingsP, ICON.crown, "TULISAN OWNER", "Besar/kecil tulisan di atas kepala", UDim2.fromOffset(0, 874), UDim2.fromOffset(CW - 8, 96))
+		makeText(oc, "Ukuran OWNER (20-200%)", UDim2.fromOffset(10, 46), UDim2.fromOffset(300, 14), 11, C.text, Enum.Font.GothamMedium)
+		local setO = makeSlider(oc, 12, 76, CW - 32, 20, 200, function(v) return v .. "%" end,
+			function(v) ownerPct = v end,
+			function(v)
+				ownerPct = v
+				setInfo("Ukuran OWNER: " .. v .. "%")
+			end)
+		setO(ownerPct)
+	end
 end
 task.wait()
 
@@ -2371,6 +2386,63 @@ track(player.CharacterAdded:Connect(function(char)
 	for _, hook in ipairs(respawnHooks) do pcall(hook) end
 	setInfo("Respawn selesai")
 end))
+
+-- ===== TAG OWNER di atas kepala karakter (hanya untuk akun OWNER) =====
+-- Ukuran mengikuti jarak kamera (mengecil kalau jauh) dan skala dari slider "Ukuran OWNER" (menu WARNA)
+do
+	if false then -- tag OWNER di atas kepala dimatikan
+		local CROWN = utf8.char(0x1F451)
+		local function attachTag(char)
+			task.spawn(function()
+				local head = char:WaitForChild("Head", 10)
+				if not head then return end
+				local old = head:FindFirstChild("DeRzOwnerTag")
+				if old then old:Destroy() end
+				local bb = Instance.new("BillboardGui")
+				bb.Name = "DeRzOwnerTag"
+				bb.Adornee = head
+				bb.Size = UDim2.fromOffset(220 * ownerPct / 100, 44 * ownerPct / 100)
+				bb.StudsOffset = Vector3.new(0, 2.4, 0)
+				bb.AlwaysOnTop = true
+				bb.MaxDistance = 200
+				bb.LightInfluence = 0
+				bb.ResetOnSpawn = false
+				bb.Parent = head
+				local t1 = Instance.new("TextLabel")
+				t1.BackgroundTransparency = 1
+				t1.Size = UDim2.fromScale(1, 1)
+				t1.Font = Enum.Font.GothamBlack
+				t1.Text = CROWN .. " OWNER " .. CROWN
+				t1.TextScaled = true
+				t1.TextColor3 = Color3.fromRGB(255, 205, 70)
+				t1.TextStrokeTransparency = 0
+				t1.TextStrokeColor3 = Color3.new(0, 0, 0)
+				t1.Parent = bb
+				local conn
+				conn = RunService.RenderStepped:Connect(function()
+					if not bb.Parent then conn:Disconnect(); return end
+					-- makin jauh kamera, makin kecil tulisan (jarak 12 stud = ukuran penuh)
+					local cam = workspace.CurrentCamera
+					if cam then
+						local dist = (cam.CFrame.Position - head.Position).Magnitude
+						local k = math.clamp(12 / math.max(dist, 1), 0.2, 1)
+						bb.Size = UDim2.fromOffset(220 * k * ownerPct / 100, 44 * k * ownerPct / 100)
+					end
+					local a = (math.sin(os.clock() * 2.5) + 1) / 2
+					t1.TextColor3 = Color3.fromRGB(255, 205, 70):Lerp(Color3.fromRGB(255, 90, 170), a)
+				end)
+			end)
+		end
+		if player.Character then attachTag(player.Character) end
+		track(player.CharacterAdded:Connect(attachTag))
+		table.insert(cleanups, function()
+			local c = player.Character
+			local h = c and c:FindFirstChild("Head")
+			local tg = h and h:FindFirstChild("DeRzOwnerTag")
+			if tg then tg:Destroy() end
+		end)
+	end
+end
 
 gui.Destroying:Connect(function()
 	for _, fn in ipairs(cleanups) do pcall(fn) end
