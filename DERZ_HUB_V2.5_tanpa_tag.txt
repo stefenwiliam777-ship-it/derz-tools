@@ -1,0 +1,2405 @@
+-- DERZ HUB V2.5 (VERSI RINGAN) - Layout 3 panel (daftar modul | preview animasi | pengaturan UI) + Teleport 10 slot (bawah)
+-- Preview tengah: pemandangan SUNSET PANTAI + HUJAN (animasi, petir, ombak, awan)
+-- Fitur: Speed/Jump/Noclip/Fly/Bright/NoFog/HeadLamp/NoShadow/Teleport (10 posisi)
+-- Speed/Fly Speed: ketik angka di panel tengah (menu HOME)
+-- System Log ada di menu LOG
+-- OPTIMASI: UI dibangun bertahap (tidak freeze), efek hanya jalan di bagian yang terlihat,
+--           cache warna tema, noclip/no-shadow tidak scan ulang tiap frame.
+local __ok, __err = pcall(function()
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+local StatsService = game:GetService("Stats")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+do
+	local old = playerGui:FindFirstChild("DeRzToolsHub")
+	if old then old:Destroy() end
+end
+
+local OWNERS = {
+	["DER_563728"] = true,
+}
+local ADMINS = {
+	["DER_444430"] = true,
+	["USERNAME_ADMIN_2"] = true,
+	["USERNAME_ADMIN_3"] = true,
+}
+local role = "MEMBER"
+local ROLE_LABEL = {
+	OWNER = utf8.char(0x1F451) .. " OWNER",
+	ADMIN = utf8.char(0x1F6E1) .. " ADMIN",
+	MEMBER = utf8.char(0x1F464) .. " MEMBER",
+}
+do
+	local okRole, nameRole = pcall(function() return string.lower(tostring(player.Name)) end)
+	if okRole and nameRole then
+		for n in pairs(OWNERS) do
+			if string.lower(n) == nameRole then role = "OWNER" end
+		end
+		if role == "MEMBER" then
+			for n in pairs(ADMINS) do
+				if string.lower(n) == nameRole then role = "ADMIN" end
+			end
+		end
+	end
+end
+
+-- ===== STATE =====
+local S = {
+	speed = false, jump = false, noclip = false, fly = false,
+	bright = false, fog = false, lamp = false, shadow = false,
+	rgb = false, blink = false, spin = false,
+	sweep = true,
+}
+local V = {speed = 50, fly = 60}
+local fxSpeed, userScale = 3, 1
+local rgbOrder, spinGrads = {}, {}
+local sweepFrames, sweepGrads = {}, {}
+local trackedConnections = {}
+local cleanups, respawnHooks = {}, {}
+local X = {}
+local function track(conn)
+	table.insert(trackedConnections, conn)
+	return conn
+end
+
+local C = {
+	white = Color3.fromRGB(255, 255, 255),
+	bg = Color3.fromRGB(10, 8, 34),
+	card = Color3.fromRGB(17, 14, 52),
+	row = Color3.fromRGB(14, 12, 44),
+	rowOn = Color3.fromRGB(52, 28, 122),
+	field = Color3.fromRGB(9, 8, 30),
+	sidebar = Color3.fromRGB(12, 10, 38),
+	navOff = Color3.fromRGB(18, 16, 56),
+	line = Color3.fromRGB(64, 52, 160),
+	neon = Color3.fromRGB(160, 80, 255),
+	cyan = Color3.fromRGB(96, 140, 255),
+	sub = Color3.fromRGB(150, 150, 212),
+	text = Color3.fromRGB(240, 240, 255),
+	off = Color3.fromRGB(40, 38, 96),
+	badgeOff = Color3.fromRGB(30, 28, 78),
+	badgeOn = Color3.fromRGB(124, 58, 237),
+}
+local baseC = {}
+for k, v in pairs(C) do baseC[k] = v end
+local baseHue = baseC.neon:ToHSV()
+local staticHue, valueMul = baseHue, 1
+local GREEN = Color3.fromRGB(80, 220, 120)
+local GOLD = Color3.fromRGB(255, 190, 40)
+local RED = Color3.fromRGB(255, 50, 90)
+
+local function hex(c)
+	return string.format("#%02X%02X%02X", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+end
+
+local ICON = {
+	home = utf8.char(0x1F3E0), pin = utf8.char(0x1F4CD), user = utf8.char(0x1F464),
+	gear = utf8.char(0x2699), box = utf8.char(0x1F4E6), palette = utf8.char(0x1F3A8),
+	speed = utf8.char(0x26A1), jump = utf8.char(0x2B06), noclip = utf8.char(0x1F47B), fly = utf8.char(0x2708),
+	bright = utf8.char(0x2600), fog = utf8.char(0x2601), lamp = utf8.char(0x1F4A1), shadow = utf8.char(0x1F319),
+	crown = utf8.char(0x1F451), info = utf8.char(0x2139), spark = utf8.char(0x2728),
+	tools = utf8.char(0x1F527), rainbow = utf8.char(0x1F308), rotate = utf8.char(0x1F504),
+	log = utf8.char(0x1F4CB), heart = utf8.char(0x2665), swap = utf8.char(0x2194),
+}
+
+-- ===== PRESET WARNA =====
+local function HS(deg, s, v) return Color3.fromHSV(deg / 360, s, v) end
+local PRESETS = {
+	{"Merah", Color3.fromRGB(230, 30, 50)},
+	{"Koral", Color3.fromRGB(240, 82, 30)},
+	{"Oranye", Color3.fromRGB(240, 135, 30)},
+	{"Emas", Color3.fromRGB(240, 187, 30)},
+	{"Kuning", Color3.fromRGB(240, 240, 30)},
+	{"Lemon", Color3.fromRGB(187, 240, 30)},
+	{"Lime", Color3.fromRGB(135, 240, 30)},
+	{"Rumput", Color3.fromRGB(82, 240, 30)},
+	{"Hijau", Color3.fromRGB(30, 240, 30)},
+	{"Zamrud", Color3.fromRGB(30, 240, 82)},
+	{"Mint", Color3.fromRGB(30, 240, 135)},
+	{"Akua", Color3.fromRGB(30, 240, 187)},
+	{"Cyan", Color3.fromRGB(30, 240, 240)},
+	{"Langit", Color3.fromRGB(30, 187, 240)},
+	{"Azure", Color3.fromRGB(30, 135, 240)},
+	{"Biru", Color3.fromRGB(30, 82, 240)},
+	{"Indigo", Color3.fromRGB(30, 30, 240)},
+	{"Nila", Color3.fromRGB(82, 30, 240)},
+	{"Ungu", Color3.fromRGB(135, 30, 240)},
+	{"Violet", Color3.fromRGB(187, 30, 240)},
+	{"Magenta", Color3.fromRGB(240, 30, 240)},
+	{"Fuksia", Color3.fromRGB(240, 30, 187)},
+	{"Pink", Color3.fromRGB(240, 30, 135)},
+	{"Mawar", Color3.fromRGB(240, 30, 82)},
+	{"Api", HS(7, 0.9, 1)},
+	{"Tembaga", HS(22, 0.85, 0.95)},
+	{"Madu", HS(52, 0.9, 1)},
+	{"Pistas", HS(97, 0.8, 0.95)},
+	{"Jade", HS(142, 0.85, 0.9)},
+	{"Laut", HS(157, 0.9, 0.85)},
+	{"Tosca", HS(172, 0.9, 0.9)},
+	{"Es", HS(187, 0.8, 1)},
+	{"Samudra", HS(202, 0.9, 0.9)},
+	{"Safir", HS(217, 0.95, 0.85)},
+	{"Royal", HS(232, 0.9, 0.9)},
+	{"Lilac", HS(262, 0.6, 1)},
+	{"Ametis", HS(277, 0.85, 0.9)},
+	{"Orkid", HS(292, 0.8, 1)},
+	{"Bunga", HS(307, 0.7, 1)},
+	{"Permen", HS(322, 0.75, 1)},
+}
+
+local function humanoid()
+	local c = player.Character
+	return c and c:FindFirstChildOfClass("Humanoid")
+end
+local function root()
+	local c = player.Character
+	return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function new(class, props, parent)
+	local obj = Instance.new(class)
+	for key, value in pairs(props) do obj[key] = value end
+	obj.Parent = parent
+	return obj
+end
+local function corner(obj, radius)
+	return new("UICorner", {CornerRadius = UDim.new(0, radius or 5)}, obj)
+end
+local function stroke(obj, color, thickness, transparency)
+	return new("UIStroke", {
+		Color = color or C.cyan,
+		Thickness = thickness or 1,
+		Transparency = transparency or 0,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, obj)
+end
+local function addSpin(st)
+	local g = Instance.new("UIGradient")
+	g.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.5, 0.85),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	g.Enabled = S.spin
+	g:SetAttribute("NoTheme", true)
+	g.Parent = st
+	table.insert(spinGrads, g)
+	return st
+end
+local function gradient(obj, c0, c1, rotation)
+	return new("UIGradient", {Color = ColorSequence.new(c0, c1), Rotation = rotation or 90}, obj)
+end
+local function addSweep(parent, radius)
+	local f = Instance.new("Frame")
+	f.Name = "SweepFX"
+	f.Size = UDim2.fromScale(1, 1)
+	f.Position = UDim2.fromOffset(0, 0)
+	f.BackgroundColor3 = C.white
+	f.BackgroundTransparency = 0
+	f.BorderSizePixel = 0
+	f.Active = false
+	f.Visible = S.sweep
+	f.Parent = parent
+	if radius then corner(f, radius) end
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(160, 80, 255)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(235, 200, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 80, 255)),
+	})
+	g.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.25, 1),
+		NumberSequenceKeypoint.new(0.5, 0.35),
+		NumberSequenceKeypoint.new(0.75, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	g.Rotation = 0
+	g.Offset = Vector2.new(-1, 0)
+	g.Parent = f
+	table.insert(sweepFrames, f)
+	table.insert(sweepGrads, g)
+	return f
+end
+local function setSweepState()
+	for _, f in ipairs(sweepFrames) do
+		if f and f.Parent then f.Visible = S.sweep end
+	end
+end
+local function frame(parent, pos, size, color, radius, transparency)
+	local f = new("Frame", {
+		Position = pos, Size = size,
+		BackgroundColor3 = color or C.card,
+		BackgroundTransparency = transparency or 0,
+		BorderSizePixel = 0,
+	}, parent)
+	if radius then corner(f, radius) end
+	return f
+end
+local function makeText(parent, str, pos, size, textSize, color, font, align, scaled)
+	local label = new("TextLabel", {
+		BackgroundTransparency = 1,
+		Text = str,
+		Position = pos, Size = size,
+		TextSize = textSize,
+		TextColor3 = color or C.text,
+		Font = font or Enum.Font.GothamBold,
+		TextXAlignment = align or Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextWrapped = false,
+	}, parent)
+	if scaled then
+		label.TextScaled = true
+		new("UITextSizeConstraint", {MaxTextSize = textSize, MinTextSize = 5}, label)
+	end
+	return label
+end
+local function glowText(label, color, thickness, transparency)
+	return new("UIStroke", {
+		Color = color or C.neon, Thickness = thickness or 1.5, Transparency = transparency or 0.5,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+	}, label)
+end
+
+local richList = {}
+local function rich(label, fn)
+	label.RichText = true
+	table.insert(richList, {label = label, fn = fn})
+	label.Text = fn()
+end
+
+-- ===== INFRA TOGGLE / LOG =====
+local toggleWidgets = {}
+local inputBoxes = {hue = {}}
+local perfPing, perfFps = {}, {}
+local MAIN_KEYS = {"speed", "jump", "noclip", "fly", "bright", "fog", "lamp", "shadow"}
+local countLabel
+local actions = {}
+local refreshDetail
+local sliderSet = {}
+
+local function updateCount()
+	local n = 0
+	for _, k in ipairs(MAIN_KEYS) do
+		if S[k] then n = n + 1 end
+	end
+	if countLabel then countLabel.Text = n .. " / " .. #MAIN_KEYS .. " AKTIF" end
+end
+local function syncToggle(key)
+	local list = toggleWidgets[key]
+	if list then
+		for _, setter in ipairs(list) do setter(S[key] == true) end
+	end
+	updateCount()
+	if refreshDetail then refreshDetail() end
+end
+local function registerToggle(key, setter)
+	toggleWidgets[key] = toggleWidgets[key] or {}
+	table.insert(toggleWidgets[key], setter)
+	setter(S[key] == true)
+end
+local function syncInputs(kind, value)
+	if kind == "speed" or kind == "fly" then
+		if refreshDetail then refreshDetail() end
+	elseif sliderSet[kind] then
+		for _, setter in ipairs(sliderSet[kind]) do setter(value) end
+	end
+end
+
+local logEntries, logLabel, fullLogLabel = {}, nil, nil
+local LV = {INFO = "#5aa0ff", SUCCESS = "#50e080", WARN = "#ffbe32"}
+local function esc(s)
+	s = string.gsub(s, "&", "&amp;")
+	s = string.gsub(s, "<", "&lt;")
+	s = string.gsub(s, ">", "&gt;")
+	return s
+end
+local function fmtEntry(e)
+	return string.format('<font color="#8f8fd8">[%s]</font> <font color="%s">%s</font>  %s', e.t, LV[e.l], e.l, esc(e.m))
+end
+local function refreshLog()
+	local n = #logEntries
+	if logLabel then
+		local out = {}
+		for i = math.max(1, n - 3), n do table.insert(out, fmtEntry(logEntries[i])) end
+		logLabel.Text = table.concat(out, "\n")
+	end
+	if fullLogLabel then
+		local out = {}
+		for i = n, 1, -1 do table.insert(out, fmtEntry(logEntries[i])) end
+		fullLogLabel.Text = table.concat(out, "\n")
+	end
+end
+local function setInfo(msg, level)
+	if not level then
+		if string.find(msg, "belum") or string.find(msg, "harus") or string.find(msg, "tidak") then
+			level = "WARN"
+		elseif string.find(msg, " ON") or string.find(msg, "siap") or string.find(msg, "selesai") or string.find(msg, "disimpan") then
+			level = "SUCCESS"
+		else
+			level = "INFO"
+		end
+	end
+	table.insert(logEntries, {t = os.date("%H:%M:%S"), l = level, m = msg})
+	while #logEntries > 60 do table.remove(logEntries, 1) end
+	refreshLog()
+end
+
+-- ===== SPEED =====
+do
+	local DEFAULT_SPEED, SPEED_MIN, SPEED_MAX = 16, 1, 1000
+	local conn
+	local function stop()
+		if conn then conn:Disconnect(); conn = nil end
+	end
+	local function start()
+		stop()
+		conn = RunService.Heartbeat:Connect(function(dt)
+			if not S.speed then return end
+			local c = player.Character
+			local h = c and c:FindFirstChildOfClass("Humanoid")
+			local r = c and c:FindFirstChild("HumanoidRootPart")
+			if not h or not r or h.Health <= 0 then return end
+			local md = h.MoveDirection
+			if md.Magnitude <= 0 then return end
+			local cur = h.WalkSpeed
+			if cur == 0 then cur = DEFAULT_SPEED end
+			local mult = math.clamp(V.speed, SPEED_MIN, SPEED_MAX) - cur
+			if mult > 0 then r.CFrame = r.CFrame + (md * mult * dt) end
+		end)
+	end
+	local function apply()
+		local h = humanoid()
+		if not h then setInfo("Humanoid belum siap"); return end
+		if S.speed then
+			setInfo("SPEED ON | Target: " .. tostring(V.speed))
+			start()
+		else
+			stop()
+			h.WalkSpeed = DEFAULT_SPEED
+			setInfo("SPEED OFF")
+		end
+	end
+	X.commitSpeed = function(box)
+		local n = tonumber(box.Text)
+		if not n or n ~= math.floor(n) or n < SPEED_MIN or n > SPEED_MAX then
+			setInfo("Speed harus angka bulat 1-1000")
+			box.Text = tostring(V.speed)
+			return
+		end
+		V.speed = n
+		syncInputs("speed", n)
+		if S.speed then apply() else setInfo("Target Speed: " .. tostring(V.speed)) end
+	end
+	actions.speed = function()
+		S.speed = not S.speed
+		syncToggle("speed")
+		apply()
+	end
+	table.insert(respawnHooks, function() if S.speed then apply() end end)
+	table.insert(cleanups, stop)
+end
+
+-- ===== JUMP =====
+do
+	local conn = UIS.JumpRequest:Connect(function()
+		if S.jump then
+			local h = humanoid()
+			if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
+		end
+	end)
+	actions.jump = function()
+		S.jump = not S.jump
+		syncToggle("jump")
+		setInfo("JUMP " .. (S.jump and "ON" or "OFF"))
+	end
+	table.insert(cleanups, function() conn:Disconnect() end)
+end
+
+-- ===== NOCLIP (daftar part di-cache, tidak scan ulang tiap frame) =====
+do
+	local saved = {}
+	local parts, partsChar, addConn = {}, nil, nil
+	local function rebuild(c)
+		partsChar = c
+		parts = {}
+		if addConn then addConn:Disconnect(); addConn = nil end
+		if not c then return end
+		for _, part in ipairs(c:GetDescendants()) do
+			if part:IsA("BasePart") then parts[#parts + 1] = part end
+		end
+		addConn = c.DescendantAdded:Connect(function(d)
+			if d:IsA("BasePart") then parts[#parts + 1] = d end
+		end)
+	end
+	local function restore()
+		for part, oldValue in pairs(saved) do
+			if part and part.Parent then part.CanCollide = oldValue end
+		end
+		table.clear(saved)
+	end
+	actions.noclip = function()
+		S.noclip = not S.noclip
+		syncToggle("noclip")
+		if not S.noclip then
+			restore()
+			rebuild(nil)
+		end
+		setInfo("NOCLIP " .. (S.noclip and "ON" or "OFF"))
+	end
+	local conn = RunService.Stepped:Connect(function()
+		if not S.noclip then return end
+		local c = player.Character
+		if not c then return end
+		if c ~= partsChar then rebuild(c) end
+		for i = 1, #parts do
+			local part = parts[i]
+			if part.Parent then
+				if saved[part] == nil then saved[part] = part.CanCollide end
+				if part.CanCollide then part.CanCollide = false end
+			end
+		end
+	end)
+	table.insert(respawnHooks, function() table.clear(saved); rebuild(nil) end)
+	table.insert(cleanups, function()
+		conn:Disconnect()
+		if addConn then addConn:Disconnect(); addConn = nil end
+		restore()
+	end)
+end
+
+-- ===== FLY =====
+do
+	local controls, flyBV, flyBG, flyConn
+	task.spawn(function()
+		pcall(function()
+			local ps = player:FindFirstChild("PlayerScripts") or player:WaitForChild("PlayerScripts", 5)
+			local pm = ps and (ps:FindFirstChild("PlayerModule") or ps:WaitForChild("PlayerModule", 5))
+			if pm then controls = require(pm):GetControls() end
+		end)
+	end)
+	local function destroyObjects()
+		if flyBV then flyBV:Destroy(); flyBV = nil end
+		if flyBG then flyBG:Destroy(); flyBG = nil end
+	end
+	X.destroyFly = destroyObjects
+	local function stopFly()
+		S.fly = false
+		if flyConn then flyConn:Disconnect(); flyConn = nil end
+		destroyObjects()
+		local h = humanoid()
+		if h then h.PlatformStand = false end
+		syncToggle("fly")
+	end
+	local function getMove()
+		if controls then
+			local ok, v = pcall(function() return controls:GetMoveVector() end)
+			if ok and v then return v end
+		end
+		local h = humanoid()
+		local cam = workspace.CurrentCamera
+		if h and cam then
+			local lv = cam.CFrame:VectorToObjectSpace(h.MoveDirection)
+			return Vector3.new(lv.X, 0, lv.Z)
+		end
+		return Vector3.new(0, 0, 0)
+	end
+	local function startFly()
+		local r, h = root(), humanoid()
+		if not r or not h or not workspace.CurrentCamera then setInfo("Karakter belum siap"); return end
+		if flyConn then flyConn:Disconnect(); flyConn = nil end
+		destroyObjects()
+		flyBV = new("BodyVelocity", {MaxForce = Vector3.new(9e9, 9e9, 9e9), Velocity = Vector3.new(0, 0, 0)}, r)
+		flyBG = new("BodyGyro", {MaxTorque = Vector3.new(9e9, 9e9, 9e9), P = 9e4, CFrame = r.CFrame}, r)
+		h.PlatformStand = true
+		S.fly = true
+		syncToggle("fly")
+		flyConn = RunService.RenderStepped:Connect(function()
+			if not S.fly or not flyBV or not flyBG then return end
+			local hrp = root()
+			local cam = workspace.CurrentCamera
+			if not hrp or not cam then return end
+			local mv = getMove()
+			local cf = cam.CFrame
+			local dir = cf.LookVector * (-mv.Z) + cf.RightVector * mv.X
+			flyBV.Velocity = dir * V.fly
+			flyBG.CFrame = cf
+		end)
+	end
+	actions.fly = function()
+		if S.fly then stopFly() else startFly() end
+		setInfo("FLY " .. (S.fly and "ON" or "OFF"))
+	end
+	X.commitFly = function(box)
+		local n = tonumber(box.Text)
+		if n and n == math.floor(n) and n >= 1 and n <= 5000 then
+			V.fly = n
+			syncInputs("fly", n)
+			setInfo("Fly Speed: " .. n)
+		else
+			setInfo("Fly Speed harus angka bulat 1-5000")
+			box.Text = tostring(V.fly)
+		end
+	end
+	table.insert(respawnHooks, function() if S.fly then startFly() end end)
+	table.insert(cleanups, function()
+		if S.fly then stopFly() end
+		if flyConn then flyConn:Disconnect() end
+	end)
+end
+
+-- ===== BRIGHT (hanya menulis kalau nilainya beda) =====
+do
+	local saved, conn = {}, nil
+	local function setL(key, value)
+		if Lighting[key] ~= value then Lighting[key] = value end
+	end
+	local function applyBright()
+		if not S.bright then return end
+		setL("Brightness", 2.5)
+		setL("ClockTime", 15)
+		setL("GlobalShadows", false)
+		setL("ExposureCompensation", 1)
+		setL("Ambient", Color3.fromRGB(170, 170, 170))
+		setL("OutdoorAmbient", Color3.fromRGB(190, 190, 190))
+		setL("ColorShift_Top", Color3.fromRGB(0, 0, 0))
+		setL("ColorShift_Bottom", Color3.fromRGB(0, 0, 0))
+	end
+	local function save()
+		local keys = {"Brightness", "ClockTime", "GlobalShadows", "ExposureCompensation", "Ambient", "OutdoorAmbient", "ColorShift_Top", "ColorShift_Bottom"}
+		for _, key in ipairs(keys) do
+			if saved[key] == nil then saved[key] = Lighting[key] end
+		end
+	end
+	actions.bright = function()
+		S.bright = not S.bright
+		syncToggle("bright")
+		if S.bright then
+			save()
+			applyBright()
+			if conn then conn:Disconnect() end
+			conn = RunService.Heartbeat:Connect(applyBright)
+			setInfo("BRIGHT ON")
+		else
+			if conn then conn:Disconnect(); conn = nil end
+			for key, value in pairs(saved) do
+				if key == "GlobalShadows" and S.shadow then
+					Lighting.GlobalShadows = false
+				else
+					Lighting[key] = value
+				end
+			end
+			table.clear(saved)
+			setInfo("BRIGHT OFF")
+		end
+	end
+	table.insert(respawnHooks, function() if S.bright then applyBright() end end)
+	table.insert(cleanups, function()
+		if conn then conn:Disconnect() end
+		if S.bright then
+			for key, value in pairs(saved) do Lighting[key] = value end
+			table.clear(saved)
+		end
+	end)
+end
+
+-- ===== NO FOG =====
+do
+	local savedFog, savedAtmos, conn = {}, {}, nil
+	local function applyNoFog(obj)
+		if obj:IsA("Atmosphere") then
+			if savedAtmos[obj] == nil then
+				savedAtmos[obj] = {Density = obj.Density, Haze = obj.Haze, Glare = obj.Glare}
+			end
+			obj.Density, obj.Haze, obj.Glare = 0, 0, 0
+		end
+	end
+	local function restoreFog()
+		if savedFog.FogStart ~= nil then Lighting.FogStart, Lighting.FogEnd = savedFog.FogStart, savedFog.FogEnd end
+		for obj, values in pairs(savedAtmos) do
+			if obj and obj.Parent then obj.Density, obj.Haze, obj.Glare = values.Density, values.Haze, values.Glare end
+		end
+		table.clear(savedFog)
+		table.clear(savedAtmos)
+	end
+	actions.fog = function()
+		S.fog = not S.fog
+		syncToggle("fog")
+		if S.fog then
+			savedFog.FogStart, savedFog.FogEnd = Lighting.FogStart, Lighting.FogEnd
+			Lighting.FogStart, Lighting.FogEnd = 0, 100000
+			for _, obj in ipairs(Lighting:GetDescendants()) do applyNoFog(obj) end
+			if conn then conn:Disconnect() end
+			conn = Lighting.DescendantAdded:Connect(function(obj)
+				if S.fog then applyNoFog(obj) end
+			end)
+			setInfo("NO FOG ON")
+		else
+			if conn then conn:Disconnect(); conn = nil end
+			restoreFog()
+			setInfo("NO FOG OFF")
+		end
+	end
+	table.insert(cleanups, function()
+		if conn then conn:Disconnect() end
+		if S.fog then restoreFog() end
+	end)
+end
+
+-- ===== NO SHADOW (scan workspace dipecah per potongan, tidak bikin lag spike) =====
+do
+	local savedCast, savedGlobal = {}, nil
+	local addedConn, enforceConn
+	local scanning = false
+	local function applyToObject(obj)
+		if not S.shadow or not obj:IsA("BasePart") then return end
+		if savedCast[obj] == nil then savedCast[obj] = obj.CastShadow end
+		if obj.CastShadow then obj.CastShadow = false end
+	end
+	local function applyAll()
+		if not S.shadow then return end
+		if Lighting.GlobalShadows then Lighting.GlobalShadows = false end
+		if scanning then return end
+		scanning = true
+		task.spawn(function()
+			local n = 0
+			for _, obj in ipairs(workspace:GetDescendants()) do
+				if not S.shadow then break end
+				applyToObject(obj)
+				n = n + 1
+				if n % 300 == 0 then task.wait() end
+			end
+			scanning = false
+		end)
+	end
+	local function stopAll()
+		if addedConn then addedConn:Disconnect(); addedConn = nil end
+		if enforceConn then enforceConn:Disconnect(); enforceConn = nil end
+		for obj, oldValue in pairs(savedCast) do
+			if obj and obj.Parent then obj.CastShadow = oldValue end
+		end
+		table.clear(savedCast)
+		if savedGlobal ~= nil then
+			Lighting.GlobalShadows = S.bright and false or savedGlobal
+			savedGlobal = nil
+		end
+	end
+	actions.shadow = function()
+		S.shadow = not S.shadow
+		syncToggle("shadow")
+		if S.shadow then
+			savedGlobal = Lighting.GlobalShadows
+			applyAll()
+			if addedConn then addedConn:Disconnect() end
+			addedConn = workspace.DescendantAdded:Connect(function(obj)
+				if S.shadow then applyToObject(obj) end
+			end)
+			if enforceConn then enforceConn:Disconnect() end
+			local elapsed, fullElapsed = 0, 0
+			enforceConn = RunService.Heartbeat:Connect(function(dt)
+				elapsed = elapsed + dt
+				if elapsed >= 1 then
+					fullElapsed = fullElapsed + elapsed
+					elapsed = 0
+					if Lighting.GlobalShadows then Lighting.GlobalShadows = false end
+					if fullElapsed >= 10 then
+						fullElapsed = 0
+						applyAll()
+					end
+				end
+			end)
+			setInfo("NO SHADOW ON")
+		else
+			stopAll()
+			setInfo("NO SHADOW OFF")
+		end
+	end
+	table.insert(respawnHooks, function() if S.shadow then applyAll() end end)
+	table.insert(cleanups, function() if S.shadow then stopAll() end end)
+end
+
+-- ===== HEAD LAMP =====
+do
+	local lamp
+	local function removeLamp()
+		if lamp then lamp:Destroy(); lamp = nil end
+	end
+	local function createLamp()
+		removeLamp()
+		local r = root()
+		if not r then setInfo("Karakter belum siap"); return end
+		lamp = Instance.new("PointLight")
+		lamp.Name = "DeRzToolsHeadLamp"
+		lamp.Brightness = 3.5
+		lamp.Range = 60
+		lamp.Shadows = false
+		lamp.Color = Color3.fromRGB(235, 245, 255)
+		lamp.Parent = r
+	end
+	actions.lamp = function()
+		S.lamp = not S.lamp
+		syncToggle("lamp")
+		if S.lamp then createLamp() else removeLamp() end
+		setInfo("HEAD LAMP " .. (S.lamp and "ON" or "OFF"))
+	end
+	table.insert(respawnHooks, function() if S.lamp then createLamp() end end)
+	table.insert(cleanups, removeLamp)
+end
+
+-- ===== TELEPORT (10 SLOT) =====
+local TP_SLOTS = 10
+X.slotLabel = {}
+do
+	local savedSlots = {}
+	actions.tpSpawn = function()
+		local r = root()
+		if not r then setInfo("Karakter belum siap"); return end
+		local sp = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+		if sp then
+			r.CFrame = sp.CFrame + Vector3.new(0, 5, 0)
+			setInfo("Teleport ke Spawn")
+		else
+			setInfo("Spawn tidak ditemukan")
+		end
+	end
+	actions.savePos = function(i)
+		local r = root()
+		if not r then setInfo("Karakter belum siap"); return end
+		savedSlots[i] = r.CFrame
+		local p = r.Position
+		local txt = string.format("(%d, %d, %d)", math.floor(p.X), math.floor(p.Y), math.floor(p.Z))
+		if X.slotLabel[i] then
+			X.slotLabel[i].Text = "P" .. i .. utf8.char(0x2713)
+			X.slotLabel[i].TextColor3 = GREEN
+		end
+		if X.tpInfo then X.tpInfo.Text = "P" .. i .. " disimpan " .. txt end
+		setInfo("Posisi " .. i .. " disimpan " .. txt)
+	end
+	actions.tpSaved = function(i)
+		local r = root()
+		if not r then setInfo("Karakter belum siap"); return end
+		if not savedSlots[i] then setInfo("Posisi " .. i .. " belum disimpan"); return end
+		r.CFrame = savedSlots[i] + Vector3.new(0, 3, 0)
+		setInfo("Teleport ke Posisi " .. i)
+	end
+end
+actions.allOff = function()
+	for _, key in ipairs(MAIN_KEYS) do
+		if S[key] then actions[key]() end
+	end
+	setInfo("Semua modul dimatikan")
+end
+actions.respawn = function()
+	local c = player.Character
+	local h = humanoid()
+	if not c or not h then setInfo("Karakter belum siap"); return end
+	setInfo("RESPAWN...")
+	if X.destroyFly then X.destroyFly() end
+	h.PlatformStand = false
+	pcall(function() h.Health = 0 end)
+	pcall(function() h:ChangeState(Enum.HumanoidStateType.Dead) end)
+	pcall(function() c:BreakJoints() end)
+end
+
+-- ===== UI =====
+local FULL_W, FULL_H = 800, 530
+local MINI_W, MINI_H = 236, 276
+local CW, CH = 668, 352
+
+-- GUI disembunyikan dulu selama dibangun (dibangun bertahap supaya game tidak freeze)
+local gui = new("ScreenGui", {
+	Name = "DeRzToolsHub",
+	ResetOnSpawn = false,
+	DisplayOrder = 20,
+	IgnoreGuiInset = true,
+	Enabled = false,
+}, playerGui)
+local setMode
+local mode, lastMode = "none", "full"
+
+local function makeDraggable(target, handle)
+	local state = {moved = false}
+	local dragging, dragInput, startInput, startPosition = false, nil, nil, nil
+	handle.Active = true
+	track(handle.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+		dragging, dragInput, startInput, startPosition = true, input, input.Position, target.Position
+		state.moved = false
+	end))
+	track(UIS.InputChanged:Connect(function(input)
+		if not dragging or not dragInput then return end
+		local isTouch = dragInput.UserInputType == Enum.UserInputType.Touch and input == dragInput
+		local isMouse = dragInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement
+		if not isTouch and not isMouse then return end
+		local delta = input.Position - startInput
+		if delta.Magnitude > 6 then state.moved = true end
+		local cam = workspace.CurrentCamera
+		if not cam then return end
+		local vp, w, h = cam.ViewportSize, target.AbsoluteSize.X, target.AbsoluteSize.Y
+		target.Position = UDim2.fromOffset(
+			math.clamp(startPosition.X.Offset + delta.X, 0, math.max(0, vp.X - w)),
+			math.clamp(startPosition.Y.Offset + delta.Y, 0, math.max(0, vp.Y - h))
+		)
+	end))
+	track(UIS.InputEnded:Connect(function(input)
+		if input == dragInput then dragging, dragInput = false, nil end
+	end))
+	return state
+end
+
+local fullHolder = new("Frame", {
+	Name = "FullHolder", BackgroundTransparency = 1,
+	Size = UDim2.fromOffset(FULL_W, FULL_H), Position = UDim2.fromOffset(40, 40),
+}, gui)
+local miniHolder = new("Frame", {
+	Name = "MiniHolder", BackgroundTransparency = 1, Visible = false,
+	Size = UDim2.fromOffset(MINI_W, MINI_H), Position = UDim2.fromOffset(40, 40),
+}, gui)
+local fullScale, miniScale, openBtn
+
+local pages, navButtons = {}, {}
+local currentPage = "home"
+local catchUp -- diisi di bagian TEMA (menyusul warna untuk bagian yang tadinya tersembunyi)
+local function paintPage(name)
+	currentPage = name
+	for key, page in pairs(pages) do page.Visible = (key == name) end
+	for key, btn in pairs(navButtons) do
+		local selected = (key == name)
+		btn.BackgroundColor3 = selected and C.badgeOn or C.navOff
+		btn.TextColor3 = selected and C.white or C.sub
+	end
+end
+local function showPage(name)
+	paintPage(name)
+	if catchUp then catchUp() end
+end
+
+local applyTheme, saveTheme, updateLayout
+local hueBox
+local swatches = {}
+
+-- ----- komponen UI -----
+local function makeStatPill(parent, pos, size, str, isPing)
+	local hgt = size.Y.Offset
+	local p = frame(parent, pos, size, C.field, 6)
+	addSweep(p, 6)
+	stroke(p, C.line, 1, 0.2)
+	local dot = frame(p, UDim2.fromOffset(8, hgt / 2 - 4), UDim2.fromOffset(8, 8), GREEN, 4)
+	dot:SetAttribute("NoTheme", true)
+	local lbl = makeText(p, str, UDim2.fromOffset(22, 0), UDim2.new(1, -26, 1, 0), 13, C.text, Enum.Font.GothamBold, Enum.TextXAlignment.Left, true)
+	lbl:SetAttribute("NoTheme", true)
+	if isPing then
+		table.insert(perfPing, {lbl = lbl, dot = dot})
+	else
+		table.insert(perfFps, {lbl = lbl, dot = dot})
+	end
+	return p
+end
+
+local function makeSetButton(parent, str, pos, size, onClick)
+	local btn = new("TextButton", {
+		Position = pos, Size = size, BackgroundColor3 = C.badgeOn, BorderSizePixel = 0,
+		Text = str, TextColor3 = C.white, TextSize = 11, Font = Enum.Font.GothamBold, AutoButtonColor = true,
+	}, parent)
+	corner(btn, 6)
+	stroke(btn, C.neon, 1, 0.3)
+	btn.Activated:Connect(onClick)
+	return btn
+end
+
+local function makeCard(parent, glyph, title, subtitle, pos, size)
+	local card = frame(parent, pos, size, C.card, 6)
+	addSweep(card, 6)
+	addSpin(stroke(card, C.line, 1.2, 0.1))
+	local tile = frame(card, UDim2.fromOffset(8, 7), UDim2.fromOffset(34, 34), C.row, 6)
+	stroke(tile, C.neon, 1, 0.3)
+	makeText(tile, glyph, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 18, C.cyan, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+	if subtitle then
+		makeText(card, title, UDim2.fromOffset(50, 8), UDim2.new(1, -56, 0, 18), 14, C.text, Enum.Font.GothamBlack)
+		makeText(card, subtitle, UDim2.fromOffset(50, 27), UDim2.new(1, -56, 0, 13), 10, C.sub, Enum.Font.Code)
+	else
+		makeText(card, title, UDim2.fromOffset(50, 7), UDim2.new(1, -56, 0, 34), 14, C.text, Enum.Font.GothamBlack)
+	end
+	return card
+end
+
+local function makeInputRow(parent, kind, value, x, y, inputW, btnW, h, onCommit)
+	local box = new("TextBox", {
+		Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(inputW, h),
+		BackgroundColor3 = C.field, BorderSizePixel = 0,
+		Text = tostring(value), TextColor3 = C.text,
+		PlaceholderText = "Angka", PlaceholderColor3 = C.sub,
+		TextSize = 13, Font = Enum.Font.Code,
+		ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
+	}, parent)
+	corner(box, 6)
+	stroke(box, C.neon, 1.2, 0.3)
+	new("UIPadding", {PaddingLeft = UDim.new(0, 8)}, box)
+	table.insert(inputBoxes[kind], box)
+	makeSetButton(parent, "SET", UDim2.fromOffset(x + inputW + 6, y), UDim2.fromOffset(btnW, h), function() onCommit(box) end)
+	box.FocusLost:Connect(function(enterPressed)
+		if enterPressed then onCommit(box) end
+	end)
+	return box
+end
+
+local function makeSwitchRow(parent, key, glyph, label, x, y, w, h)
+	local row = frame(parent, UDim2.fromOffset(x, y), UDim2.fromOffset(w, h), C.row, 6)
+	addSweep(row, 6)
+	local st = stroke(row, C.line, 1, 0.3)
+	makeText(row, glyph, UDim2.fromOffset(6, 0), UDim2.fromOffset(22, h), 16, C.cyan, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+	makeText(row, label, UDim2.fromOffset(32, 0), UDim2.new(1, -84, 1, 0), 12, C.text, Enum.Font.GothamMedium, Enum.TextXAlignment.Left, true)
+	local rail = new("TextButton", {
+		Position = UDim2.new(1, -46, 0.5, -9), Size = UDim2.fromOffset(40, 18),
+		BackgroundColor3 = C.off, BorderSizePixel = 0, Text = "", AutoButtonColor = false,
+	}, row)
+	corner(rail, 9)
+	local knob = frame(rail, UDim2.fromOffset(2, 2), UDim2.fromOffset(14, 14), C.white, 7)
+	registerToggle(key, function(on)
+		rail.BackgroundColor3 = on and C.badgeOn or C.off
+		knob.Position = on and UDim2.fromOffset(24, 2) or UDim2.fromOffset(2, 2)
+		st.Color = on and C.neon or C.line
+		row.BackgroundColor3 = on and C.rowOn or C.row
+	end)
+	rail.Activated:Connect(function() actions[key]() end)
+	return row
+end
+
+local function makeSlider(parent, x, y, w, minV, maxV, fmt, onLive, onDone)
+	local trackW = w - 64
+	local bar = frame(parent, UDim2.fromOffset(x, y), UDim2.fromOffset(trackW, 8), C.field, 4)
+	stroke(bar, C.line, 1, 0.4)
+	local fill = frame(bar, UDim2.fromOffset(0, 0), UDim2.fromScale(0, 1), C.badgeOn, 4)
+	local knob = frame(bar, UDim2.fromScale(0, 0.5), UDim2.fromOffset(16, 16), C.white, 8)
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	local valueLabel = makeText(parent, "", UDim2.fromOffset(x + trackW + 6, y - 9), UDim2.fromOffset(54, 26), 13, C.text, Enum.Font.Code, Enum.TextXAlignment.Right)
+	local hit = new("TextButton", {
+		Position = UDim2.fromOffset(x, y - 10), Size = UDim2.fromOffset(trackW, 28),
+		BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+	}, parent)
+	local current = minV
+	local function setVisual(v)
+		current = v
+		local r = math.clamp((v - minV) / (maxV - minV), 0, 1)
+		fill.Size = UDim2.new(r, 0, 1, 0)
+		knob.Position = UDim2.new(r, 0, 0.5, 0)
+		valueLabel.Text = fmt(v)
+	end
+	local dragging = false
+	local function fromX(px)
+		local r = math.clamp((px - hit.AbsolutePosition.X) / math.max(1, hit.AbsoluteSize.X), 0, 1)
+		local v = math.floor(minV + r * (maxV - minV) + 0.5)
+		setVisual(v)
+		if onLive then onLive(v) end
+	end
+	hit.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			fromX(input.Position.X)
+		end
+	end)
+	track(UIS.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			fromX(input.Position.X)
+		end
+	end))
+	track(UIS.InputEnded:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+			dragging = false
+			if onDone then onDone(current) end
+		end
+	end))
+	return setVisual
+end
+
+-- Dua slider (Kecepatan Efek + Ukuran Panel). Dipakai di HOME dan WARNA.
+local function addFxSliders(card, w, y1, y2)
+	makeText(card, "Kecepatan Efek (1-20)", UDim2.fromOffset(10, y1 - 28), UDim2.fromOffset(w - 20, 14), 11, C.text, Enum.Font.GothamMedium)
+	local a = makeSlider(card, 12, y1, w - 24, 1, 20, tostring,
+		function(v) fxSpeed = v end,
+		function(v)
+			fxSpeed = v
+			saveTheme()
+			setInfo("Kecepatan efek: " .. v)
+		end)
+	makeText(card, "Ukuran Panel (30-150%)", UDim2.fromOffset(10, y2 - 28), UDim2.fromOffset(w - 20, 14), 11, C.text, Enum.Font.GothamMedium)
+	local b = makeSlider(card, 12, y2, w - 24, 30, 150, function(v) return v .. "%" end, nil,
+		function(v)
+			userScale = v / 100
+			updateLayout()
+			saveTheme()
+			setInfo("Ukuran panel: " .. v .. "%")
+		end)
+	sliderSet.fx = sliderSet.fx or {}
+	sliderSet.size = sliderSet.size or {}
+	table.insert(sliderSet.fx, a)
+	table.insert(sliderSet.size, b)
+end
+
+local function makeMiniTile(parent, key, glyph, label, x, y)
+	local tile = new("TextButton", {
+		Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(50, 58),
+		BackgroundColor3 = C.row, BorderSizePixel = 0, Text = "", AutoButtonColor = false,
+	}, parent)
+	corner(tile, 6)
+	addSweep(tile, 6)
+	local st = stroke(tile, C.line, 1.2, 0.2)
+	local g = makeText(tile, glyph, UDim2.fromOffset(0, 6), UDim2.fromOffset(50, 26), 20, C.cyan, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+	makeText(tile, label, UDim2.fromOffset(2, 37), UDim2.fromOffset(46, 15), 9, C.text, Enum.Font.GothamMedium, Enum.TextXAlignment.Center, true)
+	registerToggle(key, function(on)
+		tile.BackgroundColor3 = on and C.rowOn or C.row
+		st.Color = on and C.neon or C.line
+		st.Transparency = on and 0 or 0.2
+		g.TextColor3 = on and C.white or C.cyan
+	end)
+	tile.Activated:Connect(function() actions[key]() end)
+	return tile
+end
+
+-- ===== PEMANDANGAN SUNSET PANTAI + HUJAN (ANIMASI) =====
+-- Semua bagian ditandai NoTheme supaya warna pemandangan tidak ikut berubah saat ganti tema UI.
+local function buildScene(parent, x, y, w, h)
+	local function nt(i) i:SetAttribute("NoTheme", true); return i end
+	local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
+	local function box(p, px, py, sw, sh, col, tr, round)
+		local f = nt(new("Frame", {
+			Position = UDim2.fromOffset(px, py), Size = UDim2.fromOffset(sw, sh),
+			BackgroundColor3 = col, BackgroundTransparency = tr or 0, BorderSizePixel = 0,
+		}, p))
+		if round then new("UICorner", {CornerRadius = UDim.new(round, 0)}, f) end
+		return f
+	end
+	local function grad(f, seq, rot, trSeq)
+		local g = nt(new("UIGradient", {Color = seq, Rotation = rot}, f))
+		if trSeq then g.Transparency = trSeq end
+		return g
+	end
+	local function kp(t, r, g, b) return ColorSequenceKeypoint.new(t, rgb(r, g, b)) end
+
+	local rootF = box(parent, x, y, w, h, rgb(255, 255, 255))
+	rootF.ClipsDescendants = true
+	corner(rootF, 8)
+
+	local hz = math.floor(h * 0.56)
+	local seaH = math.floor(h * 0.24)
+	local sandY = hz + seaH
+
+	-- langit sunset
+	local sky = box(rootF, 0, 0, w, hz + 2, rgb(255, 255, 255))
+	grad(sky, ColorSequence.new({kp(0, 38, 22, 92), kp(0.45, 200, 74, 128), kp(0.8, 255, 140, 70), kp(1, 255, 190, 90)}), 90)
+
+	-- matahari + cahaya
+	local glow = box(rootF, w / 2 - 36, hz - 36, 72, 72, rgb(255, 190, 90), 0.62, 0.5)
+	local sun = box(rootF, w / 2 - 16, hz - 28, 32, 32, rgb(255, 232, 150), 0, 0.5)
+
+	-- awan bergerak
+	local clouds = {}
+	for i, c in ipairs({
+		{0.10, 0.10, 54, 9, 7}, {0.55, 0.22, 70, 10, 11}, {0.30, 0.34, 46, 7, 5}, {0.80, 0.06, 60, 8, 9},
+	}) do
+		local cl = box(rootF, w * c[1], hz * c[2], c[3], c[4], i % 2 == 0 and rgb(60, 36, 100) or rgb(255, 170, 150), 0.45, 0.5)
+		table.insert(clouds, {f = cl, sp = c[5], w = c[3]})
+	end
+
+	-- laut
+	local sea = box(rootF, 0, hz, w, seaH + 2, rgb(255, 255, 255))
+	grad(sea, ColorSequence.new({kp(0, 255, 150, 80), kp(0.35, 150, 70, 120), kp(1, 24, 34, 96)}), 90)
+	-- pantulan matahari
+	local refl = box(rootF, w / 2 - 7, hz, 14, seaH, rgb(255, 215, 130), 0.35)
+	grad(refl, ColorSequence.new(rgb(255, 215, 130), rgb(255, 150, 80)), 90,
+		NumberSequence.new({NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1)}))
+	-- garis ombak
+	local waves = {}
+	for i = 1, 8 do
+		local ww = math.random(18, 44)
+		local wy = hz + 4 + (i - 1) * math.max(2, math.floor((seaH - 6) / 8))
+		local wf = box(rootF, math.random(0, w), wy, ww, 1.5, rgb(255, 225, 190), 0.55)
+		table.insert(waves, {f = wf, w = ww, sp = math.random(6, 16) * (i % 2 == 0 and 1 or -1), ph = math.random() * 6})
+	end
+
+	-- pasir + buih
+	local sand = box(rootF, 0, sandY, w, h - sandY + 2, rgb(255, 255, 255))
+	grad(sand, ColorSequence.new(rgb(206, 156, 108), rgb(120, 84, 66)), 90)
+	local foam1 = box(rootF, 0, sandY - 3, w, 4, rgb(255, 240, 230), 0.3)
+	local foam2 = box(rootF, 0, sandY - 7, w, 2, rgb(255, 240, 230), 0.6)
+
+	-- pohon kelapa (siluet)
+	local trunkX, trunkTop = w - 40, sandY - 58
+	local trunk = box(rootF, trunkX, trunkTop, 5, 62, rgb(24, 14, 34), 0)
+	trunk.Rotation = -8
+	local leaves = {}
+	for i, rot in ipairs({-70, -35, 0, 35, 70, -105, 105}) do
+		local lf = box(rootF, trunkX - 3, trunkTop - 3, 34, 5, rgb(24, 14, 34), 0, 0.5)
+		lf.AnchorPoint = Vector2.new(0.5, 0.5)
+		lf.Position = UDim2.fromOffset(trunkX + 3 + math.sin(math.rad(rot)) * 13, trunkTop + 2 - math.cos(math.rad(rot)) * 8)
+		lf.Rotation = rot * 0.55
+		table.insert(leaves, {f = lf, base = rot * 0.55, ph = i})
+	end
+
+	-- suasana mendung
+	box(rootF, 0, 0, w, h, rgb(18, 20, 52), 0.8)
+
+	-- hujan
+	local drops = {}
+	for i = 1, 36 do
+		local len = math.random(7, 12)
+		local d = box(rootF, 0, 0, 1, len, rgb(200, 215, 255), 0.35)
+		d.Rotation = 12
+		table.insert(drops, {f = d, x = math.random(0, w + 30), y = math.random(-h, h), sp = math.random(150, 230)})
+	end
+	-- cipratan di pasir/laut
+	local splashes = {}
+	for i = 1, 8 do
+		local s = box(rootF, 0, 0, 5, 1.5, rgb(220, 230, 255), 1, 0.5)
+		table.insert(splashes, {f = s, t = math.random() * 1, x = math.random(0, w), y = math.random(hz + 4, h - 3)})
+	end
+
+	-- petir
+	local flash = box(rootF, 0, 0, w, h, rgb(255, 255, 255), 1)
+	flash.ZIndex = 5
+	local flashLevel, nextFlash = 0, 3 + math.random() * 4
+
+	-- teks nama modul di atas pemandangan
+	local nameLbl = makeText(rootF, "", UDim2.fromOffset(8, 4), UDim2.fromOffset(w - 16, 22), 16, C.white, Enum.Font.GothamBlack, Enum.TextXAlignment.Left, true)
+	nameLbl:SetAttribute("NoTheme", true)
+	nameLbl.ZIndex = 6
+	nt(new("UIStroke", {Color = rgb(0, 0, 0), Thickness = 1, Transparency = 0.45, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual}, nameLbl))
+	local tagLbl = makeText(rootF, "// MODULE", UDim2.fromOffset(8, h - 18), UDim2.fromOffset(w - 16, 14), 10, rgb(255, 235, 210), Enum.Font.Code)
+	tagLbl:SetAttribute("NoTheme", true)
+	tagLbl.ZIndex = 6
+
+	stroke(rootF, C.line, 1, 0.2)
+
+	local t = 0
+	track(RunService.RenderStepped:Connect(function(dt)
+		-- animasi hanya jalan kalau panel HOME benar-benar terlihat
+		if mode ~= "full" or currentPage ~= "home" then return end
+		dt = math.min(dt, 0.1)
+		t = t + dt
+		-- matahari berdenyut
+		local pulse = math.sin(t * 1.6)
+		glow.Size = UDim2.fromOffset(72 + pulse * 5, 72 + pulse * 5)
+		glow.Position = UDim2.fromOffset(w / 2 - 36 - pulse * 2.5, hz - 36 - pulse * 2.5)
+		glow.BackgroundTransparency = 0.62 + pulse * 0.05
+		refl.BackgroundTransparency = 0.35 + math.sin(t * 2.2) * 0.1
+		refl.Size = UDim2.fromOffset(14 + math.sin(t * 1.3) * 3, seaH)
+		-- awan
+		for _, c in ipairs(clouds) do
+			local px = c.f.Position.X.Offset + c.sp * dt
+			if px > w + 10 then px = -c.w end
+			c.f.Position = UDim2.fromOffset(px, c.f.Position.Y.Offset)
+		end
+		-- ombak
+		for _, wv in ipairs(waves) do
+			local px = wv.f.Position.X.Offset + wv.sp * dt
+			if px > w then px = -wv.w elseif px < -wv.w then px = w end
+			wv.f.Position = UDim2.fromOffset(px, wv.f.Position.Y.Offset)
+			wv.f.BackgroundTransparency = 0.55 + 0.25 * math.sin(t * 2 + wv.ph)
+		end
+		-- buih
+		foam1.Position = UDim2.fromOffset(0, sandY - 3 + math.sin(t * 1.2) * 2.5)
+		foam1.BackgroundTransparency = 0.3 + 0.2 * math.sin(t * 1.2 + 1)
+		foam2.Position = UDim2.fromOffset(0, sandY - 7 + math.sin(t * 1.2 + 0.8) * 3)
+		-- daun kelapa goyang
+		for _, lf in ipairs(leaves) do
+			lf.f.Rotation = lf.base + math.sin(t * 1.8 + lf.ph) * 4
+		end
+		-- hujan (miring ke kiri-bawah)
+		for _, d in ipairs(drops) do
+			d.y = d.y + d.sp * dt
+			d.x = d.x - d.sp * 0.21 * dt
+			if d.y > h then
+				d.y = -12
+				d.x = math.random(0, w + 30)
+			end
+			d.f.Position = UDim2.fromOffset(d.x, d.y)
+		end
+		-- cipratan
+		for _, s in ipairs(splashes) do
+			s.t = s.t + dt * 2.2
+			if s.t >= 1 then
+				s.t = 0
+				s.x = math.random(0, w)
+				s.y = math.random(hz + 4, h - 3)
+			end
+			s.f.Position = UDim2.fromOffset(s.x - s.t * 4, s.y)
+			s.f.Size = UDim2.fromOffset(3 + s.t * 8, 1.5)
+			s.f.BackgroundTransparency = 0.3 + s.t * 0.7
+		end
+		-- petir
+		nextFlash = nextFlash - dt
+		if nextFlash <= 0 then
+			flashLevel = 1
+			nextFlash = 4 + math.random() * 6
+		end
+		if flashLevel > 0 then
+			flashLevel = math.max(0, flashLevel - dt * 3.2)
+			local flick = (flashLevel > 0.55 and flashLevel < 0.75) and 0.3 or 1
+			flash.BackgroundTransparency = 1 - flashLevel * 0.5 * flick
+		else
+			flash.BackgroundTransparency = 1
+		end
+	end))
+
+	return rootF, nameLbl, tagLbl
+end
+
+-- ===== PANEL UTAMA =====
+local main = new("Frame", {
+	Name = "MainPanel", Size = UDim2.fromOffset(FULL_W, FULL_H),
+	BackgroundColor3 = C.white, BorderSizePixel = 0, Active = true,
+}, fullHolder)
+corner(main, 10)
+addSpin(stroke(main, C.neon, 2, 0))
+gradient(main, Color3.fromRGB(22, 14, 66), Color3.fromRGB(8, 6, 28), 90)
+addSweep(main, 10)
+fullScale = new("UIScale", {Scale = 1}, main)
+
+-- Header
+do
+	local top = frame(main, UDim2.fromOffset(8, 8), UDim2.fromOffset(784, 52), C.white, 8)
+	gradient(top, Color3.fromRGB(30, 20, 84), Color3.fromRGB(12, 8, 40), 90)
+	addSweep(top, 8)
+	addSpin(stroke(top, C.line, 1.2, 0.15))
+
+	local logo = frame(top, UDim2.fromOffset(8, 8), UDim2.fromOffset(36, 36), C.row, 8)
+	stroke(logo, C.neon, 1.6, 0)
+	makeText(logo, ICON.crown, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 20, C.cyan, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+	local title = makeText(top, "", UDim2.fromOffset(52, 3), UDim2.fromOffset(180, 30), 24, C.white, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
+	rich(title, function()
+		return 'DeRz <font color="' .. hex(C.neon) .. '">Hub</font>'
+	end)
+	makeText(top, "Speed / Fly / Noclip / Visual", UDim2.fromOffset(54, 32), UDim2.fromOffset(180, 14), 10, C.sub, Enum.Font.Code)
+	local ver = frame(top, UDim2.fromOffset(238, 16), UDim2.fromOffset(40, 20), C.badgeOn, 10)
+	stroke(ver, C.neon, 1, 0.2)
+	makeText(ver, "V2.5", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 12, C.white, Enum.Font.GothamBlack, Enum.TextXAlignment.Center)
+
+	pcall(function()
+		local roles = {
+			{"OWNER", ICON.crown, "OWNER"},
+			{"ADMIN", ICON.gear, "ADMIN"},
+			{"MEMBER", ICON.user, "MEMBER"},
+		}
+		for i, ri in ipairs(roles) do
+			local active = (role == ri[3])
+			local card = frame(top, UDim2.fromOffset(284 + (i - 1) * 92, 6), UDim2.fromOffset(90, 40), C.row, 6)
+			addSweep(card, 6)
+			stroke(card, C.line, 1, 0.5)
+			if active then stroke(card, C.neon, 1.4, 0) end
+			local g = makeText(card, ri[2], UDim2.fromOffset(4, 0), UDim2.fromOffset(22, 40), 16, C.cyan, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+			if i == 1 then
+				g.TextColor3 = GOLD
+				g:SetAttribute("NoTheme", true)
+			end
+			makeText(card, ri[1], UDim2.fromOffset(28, 4), UDim2.fromOffset(60, 14), 11, C.text, Enum.Font.GothamBlack, Enum.TextXAlignment.Left, true)
+			makeText(card, active and tostring(player.Name) or "---", UDim2.fromOffset(28, 20), UDim2.fromOffset(60, 16), 10, C.sub, Enum.Font.Code, Enum.TextXAlignment.Left, true)
+		end
+	end)
+
+	makeStatPill(top, UDim2.fromOffset(568, 11), UDim2.fromOffset(66, 30), "FPS --", false)
+	makeStatPill(top, UDim2.fromOffset(638, 11), UDim2.fromOffset(76, 30), "PING --ms", true)
+
+	local miniBtn = new("TextButton", {
+		Position = UDim2.fromOffset(718, 12), Size = UDim2.fromOffset(28, 28),
+		BackgroundColor3 = C.card, BorderSizePixel = 0, Text = "-", TextColor3 = C.white,
+		TextSize = 20, Font = Enum.Font.GothamBold, AutoButtonColor = true,
+	}, top)
+	corner(miniBtn, 6)
+	stroke(miniBtn, C.line, 1.2, 0.1)
+	local closeBtn = new("TextButton", {
+		Position = UDim2.fromOffset(750, 12), Size = UDim2.fromOffset(28, 28),
+		BackgroundColor3 = RED, BorderSizePixel = 0, Text = "X", TextColor3 = C.white,
+		TextSize = 14, Font = Enum.Font.GothamBold, AutoButtonColor = true,
+	}, top)
+	closeBtn:SetAttribute("NoTheme", true)
+	corner(closeBtn, 6)
+	makeDraggable(fullHolder, main)
+	miniBtn.Activated:Connect(function() setMode("mini") end)
+	closeBtn.Activated:Connect(function() setMode("closed") end)
+end
+
+-- Sidebar (menu Teleport dihapus, sekarang ada di panel bawah)
+do
+	local sidebar = frame(main, UDim2.fromOffset(8, 68), UDim2.fromOffset(108, CH), C.sidebar, 8)
+	addSweep(sidebar, 8)
+	stroke(sidebar, C.line, 1, 0.5)
+	local navItems = {
+		{"home", ICON.home, "HOME"},
+		{"settings", ICON.palette, "WARNA"},
+		{"credit", ICON.crown, "KREDIT"},
+		{"log", ICON.log, "LOG"},
+	}
+	for i, item in ipairs(navItems) do
+		local btn = new("TextButton", {
+			Position = UDim2.fromOffset(6, 8 + (i - 1) * 44), Size = UDim2.fromOffset(96, 38),
+			BackgroundColor3 = C.navOff, BorderSizePixel = 0, Text = item[2] .. "  " .. item[3],
+			TextColor3 = C.sub, TextSize = 12, Font = Enum.Font.GothamBold, AutoButtonColor = false,
+			TextXAlignment = Enum.TextXAlignment.Left, TextScaled = true,
+		}, sidebar)
+		new("UITextSizeConstraint", {MaxTextSize = 13, MinTextSize = 6}, btn)
+		new("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 4)}, btn)
+		corner(btn, 8)
+		navButtons[item[1]] = btn
+		btn.Activated:Connect(function() showPage(item[1]) end)
+	end
+	makeText(sidebar, ICON.crown, UDim2.fromOffset(0, 236), UDim2.fromOffset(108, 34), 28, C.neon, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+	local lt = makeText(sidebar, "", UDim2.fromOffset(0, 272), UDim2.fromOffset(108, 20), 16, C.white, Enum.Font.GothamBlack, Enum.TextXAlignment.Center)
+	rich(lt, function()
+		return 'DeRz <font color="' .. hex(C.neon) .. '">Hub</font>'
+	end)
+	makeText(sidebar, "Mobile Edition", UDim2.fromOffset(0, 292), UDim2.fromOffset(108, 12), 9, C.sub, Enum.Font.Code, Enum.TextXAlignment.Center)
+	local enjoy = makeText(sidebar, "<i>Enjoy Bro!</i>", UDim2.fromOffset(0, 314), UDim2.fromOffset(108, 24), 15, C.neon, Enum.Font.GothamBlack, Enum.TextXAlignment.Center)
+	enjoy.RichText = true
+	enjoy.Rotation = -4
+	glowText(enjoy, C.neon, 1, 0.6)
+end
+task.wait()
+
+local content = new("Frame", {
+	Position = UDim2.fromOffset(124, 68), Size = UDim2.fromOffset(CW, CH), BackgroundTransparency = 1,
+}, main)
+local function newPage(name)
+	local p = new("Frame", {Name = name, Size = UDim2.fromOffset(CW, CH), BackgroundTransparency = 1, Visible = false}, content)
+	pages[name] = p
+	return p
+end
+
+-- ===== HALAMAN HOME (3 PANEL) =====
+local MODULES = {
+	{key = "speed", glyph = ICON.speed, name = "SPEED", cat = "MOVE", desc = "Lari lebih cepat. Ketik target kecepatan lalu tekan Enter."},
+	{key = "jump", glyph = ICON.jump, name = "JUMP", cat = "MOVE", desc = "Lompat tanpa batas, bisa lompat berulang di udara."},
+	{key = "noclip", glyph = ICON.noclip, name = "NOCLIP", cat = "MOVE", desc = "Tembus semua objek dan dinding."},
+	{key = "fly", glyph = ICON.fly, name = "FLY", cat = "MOVE", desc = "Terbang mengikuti arah kamera. Ketik Fly Speed lalu Enter."},
+	{key = "bright", glyph = ICON.bright, name = "BRIGHT", cat = "VISUAL", desc = "Terang di mana saja, termasuk tempat gelap."},
+	{key = "fog", glyph = ICON.fog, name = "NO FOG", cat = "VISUAL", desc = "Hapus kabut jarak jauh."},
+	{key = "lamp", glyph = ICON.lamp, name = "HEAD LAMP", cat = "VISUAL", desc = "Lampu di kepala karakter."},
+	{key = "shadow", glyph = ICON.shadow, name = "NO SHADOW", cat = "VISUAL", desc = "Matikan semua bayangan."},
+}
+local MODMAP = {}
+for _, m in ipairs(MODULES) do MODMAP[m.key] = m end
+local selectedKey = "speed"
+local rowsUI, detail = {}, {}
+local filterCat = "ALL"
+local tabBtns = {}
+
+local function updateRow(k)
+	local r = rowsUI[k]
+	if not r then return end
+	local on = S[k] == true
+	local sel = (k == selectedKey)
+	r.row.BackgroundColor3 = on and C.rowOn or C.row
+	r.st.Color = sel and C.neon or C.line
+	r.st.Transparency = sel and 0 or 0.45
+	r.st.Thickness = sel and 1.6 or 1
+	r.badge.BackgroundColor3 = on and C.badgeOn or C.badgeOff
+	r.badge.Text = on and "ON" or "OFF"
+	r.badge.TextColor3 = on and C.white or C.sub
+	r.dot.BackgroundColor3 = on and GREEN or C.off
+end
+local function selectKey(k)
+	selectedKey = k
+	if refreshDetail then refreshDetail() end
+end
+local function applyFilter()
+	local idx = 0
+	for _, m in ipairs(MODULES) do
+		local r = rowsUI[m.key]
+		if r then
+			local vis = (filterCat == "ALL" or m.cat == filterCat)
+			r.row.Visible = vis
+			if vis then
+				r.row.Position = UDim2.fromOffset(8, 76 + idx * 33)
+				idx = idx + 1
+			end
+		end
+	end
+end
+local function refreshTabs()
+	for k, b in pairs(tabBtns) do
+		local sel = (k == filterCat)
+		b.BackgroundColor3 = sel and C.badgeOn or C.navOff
+		b.TextColor3 = sel and C.white or C.sub
+	end
+end
+
+do
+	local home = newPage("home")
+	local LW, MW, RW = 232, 226, 202
+	local MX, RX = LW + 4, LW + MW + 8
+
+	-- PANEL KIRI : daftar modul
+	local listCard = makeCard(home, ICON.box, "MODUL FITUR", "Pilih modul", UDim2.fromOffset(0, 0), UDim2.fromOffset(LW, CH))
+	local tabDefs = {{"ALL", "ALL"}, {"MOVE", "MOVE"}, {"VISUAL", "VISUAL"}}
+	for i, td in ipairs(tabDefs) do
+		local b = new("TextButton", {
+			Position = UDim2.fromOffset(8 + (i - 1) * 66, 48), Size = UDim2.fromOffset(62, 22),
+			BackgroundColor3 = C.navOff, BorderSizePixel = 0, Text = td[2], TextColor3 = C.sub,
+			TextSize = 11, Font = Enum.Font.GothamBold, AutoButtonColor = false,
+		}, listCard)
+		corner(b, 6)
+		tabBtns[td[1]] = b
+		b.Activated:Connect(function()
+			filterCat = td[1]
+			refreshTabs()
+			applyFilter()
+		end)
+	end
+	countLabel = makeText(listCard, "0 / 8 AKTIF", UDim2.fromOffset(112, 27), UDim2.fromOffset(112, 13), 10, C.neon, Enum.Font.Code, Enum.TextXAlignment.Right)
+
+	for _, m in ipairs(MODULES) do
+		local row = new("TextButton", {
+			Size = UDim2.fromOffset(LW - 16, 30), Position = UDim2.fromOffset(8, 76),
+			BackgroundColor3 = C.row, BorderSizePixel = 0, Text = "", AutoButtonColor = false,
+		}, listCard)
+		corner(row, 6)
+		addSweep(row, 6)
+		local st = stroke(row, C.line, 1, 0.45)
+		local dot = frame(row, UDim2.fromOffset(8, 11), UDim2.fromOffset(8, 8), C.off, 4)
+		dot:SetAttribute("NoTheme", true)
+		makeText(row, m.glyph, UDim2.fromOffset(20, 0), UDim2.fromOffset(24, 30), 16, C.cyan, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+		makeText(row, m.name, UDim2.fromOffset(48, 0), UDim2.new(1, -104, 1, 0), 12, C.text, Enum.Font.GothamBold, Enum.TextXAlignment.Left, true)
+		local badge = new("TextButton", {
+			Position = UDim2.new(1, -50, 0.5, -10), Size = UDim2.fromOffset(44, 20),
+			BackgroundColor3 = C.badgeOff, BorderSizePixel = 0, Text = "OFF", TextColor3 = C.sub,
+			TextSize = 10, Font = Enum.Font.GothamBold, AutoButtonColor = false,
+		}, row)
+		corner(badge, 5)
+		rowsUI[m.key] = {row = row, st = st, badge = badge, dot = dot}
+		row.Activated:Connect(function() selectKey(m.key) end)
+		badge.Activated:Connect(function()
+			selectKey(m.key)
+			actions[m.key]()
+		end)
+		registerToggle(m.key, function() updateRow(m.key) end)
+	end
+	applyFilter()
+
+	-- PANEL TENGAH : preview animasi + detail modul
+	local dCard = frame(home, UDim2.fromOffset(MX, 0), UDim2.fromOffset(MW, CH), C.card, 6)
+	addSweep(dCard, 6)
+	addSpin(stroke(dCard, C.line, 1.2, 0.1))
+	local _, sceneName, sceneTag = buildScene(dCard, 8, 8, MW - 16, 116)
+	detail.hero = sceneName
+	detail.tag = sceneTag
+
+	local tile = frame(dCard, UDim2.fromOffset(8, 130), UDim2.fromOffset(32, 32), C.row, 6)
+	stroke(tile, C.neon, 1, 0.3)
+	detail.tileGlyph = makeText(tile, "", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 17, C.cyan, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+	detail.name = makeText(dCard, "", UDim2.fromOffset(46, 130), UDim2.fromOffset(170, 17), 14, C.text, Enum.Font.GothamBlack)
+	detail.cat = makeText(dCard, "", UDim2.fromOffset(46, 147), UDim2.fromOffset(170, 14), 10, C.sub, Enum.Font.Code)
+
+	local info = frame(dCard, UDim2.fromOffset(8, 168), UDim2.fromOffset(MW - 16, 60), C.row, 6)
+	addSweep(info, 6)
+	stroke(info, C.line, 1, 0.3)
+	local infoRows = {"Status", "Tipe", "Nilai"}
+	local infoVals = {}
+	for i, label in ipairs(infoRows) do
+		makeText(info, label, UDim2.fromOffset(10, (i - 1) * 20), UDim2.fromOffset(80, 20), 11, C.sub, Enum.Font.Code)
+		infoVals[i] = makeText(info, "", UDim2.fromOffset(90, (i - 1) * 20), UDim2.fromOffset(112, 20), 12, C.text, Enum.Font.GothamBold, Enum.TextXAlignment.Right)
+	end
+	detail.status, detail.type, detail.value = infoVals[1], infoVals[2], infoVals[3]
+	detail.status:SetAttribute("NoTheme", true)
+
+	detail.desc = makeText(dCard, "", UDim2.fromOffset(10, 232), UDim2.fromOffset(MW - 20, 26), 10, C.sub, Enum.Font.Code)
+	detail.desc.TextWrapped = true
+	detail.desc.TextYAlignment = Enum.TextYAlignment.Top
+
+	detail.input = new("TextBox", {
+		Position = UDim2.fromOffset(8, 262), Size = UDim2.fromOffset(MW - 16, 26),
+		BackgroundColor3 = C.field, BorderSizePixel = 0, Text = "",
+		TextColor3 = Color3.fromRGB(255, 185, 40),
+		PlaceholderText = "Ketik angka", PlaceholderColor3 = C.sub,
+		TextSize = 15, Font = Enum.Font.Code, ClearTextOnFocus = false,
+		TextXAlignment = Enum.TextXAlignment.Left, Visible = false,
+	}, dCard)
+	detail.input:SetAttribute("NoTheme", true)
+	corner(detail.input, 6)
+	stroke(detail.input, C.neon, 1, 0.3)
+	new("UIPadding", {PaddingLeft = UDim.new(0, 8)}, detail.input)
+	detail.hint = makeText(detail.input, "", UDim2.new(1, -86, 0, 0), UDim2.fromOffset(80, 26), 10, C.sub, Enum.Font.Code, Enum.TextXAlignment.Right)
+	detail.input:GetPropertyChangedSignal("Text"):Connect(function()
+		local f = string.gsub(detail.input.Text, "%D", "")
+		if f ~= detail.input.Text then detail.input.Text = f end
+	end)
+	detail.input.FocusLost:Connect(function()
+		if selectedKey == "speed" then
+			X.commitSpeed(detail.input)
+		elseif selectedKey == "fly" then
+			X.commitFly(detail.input)
+		end
+	end)
+
+	-- Tombol AKTIFKAN / MATIKAN
+	-- Gradient ditaruh di frame belakang (bukan di tombol) supaya teks tetap PUTIH dan jelas
+	local btnBg = frame(dCard, UDim2.fromOffset(8, 292), UDim2.fromOffset(MW - 16, 28), C.white, 8)
+	gradient(btnBg, Color3.fromRGB(150, 70, 250), Color3.fromRGB(70, 90, 230), 0)
+	stroke(btnBg, C.neon, 1.2, 0.2)
+	detail.btn = new("TextButton", {
+		Position = UDim2.fromOffset(8, 292), Size = UDim2.fromOffset(MW - 16, 28),
+		BackgroundTransparency = 1, BorderSizePixel = 0, Text = "AKTIFKAN",
+		TextColor3 = Color3.fromRGB(255, 255, 255), TextSize = 14, Font = Enum.Font.GothamBlack,
+		AutoButtonColor = false, ZIndex = 3,
+	}, dCard)
+	detail.btn:SetAttribute("NoTheme", true)
+	new("UIStroke", {Color = Color3.fromRGB(0, 0, 0), Thickness = 1.2, Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual}, detail.btn)
+	detail.btn.Activated:Connect(function() actions[selectedKey]() end)
+
+	local bw = math.floor((MW - 16 - 6) / 2)
+	local shut = new("TextButton", {
+		Position = UDim2.fromOffset(8, 324), Size = UDim2.fromOffset(bw, 24),
+		BackgroundColor3 = RED, BorderSizePixel = 0, Text = "SHUTDOWN ALL",
+		TextColor3 = C.white, TextSize = 11, Font = Enum.Font.GothamBlack, AutoButtonColor = true,
+	}, dCard)
+	shut:SetAttribute("NoTheme", true)
+	corner(shut, 6)
+	shut.Activated:Connect(function() actions.allOff() end)
+	local rs = new("TextButton", {
+		Position = UDim2.fromOffset(14 + bw, 324), Size = UDim2.fromOffset(bw, 24),
+		BackgroundColor3 = C.row, BorderSizePixel = 0, Text = ICON.rotate .. " RESPAWN",
+		TextColor3 = C.white, TextSize = 11, Font = Enum.Font.GothamBold, AutoButtonColor = true,
+	}, dCard)
+	corner(rs, 6)
+	stroke(rs, C.neon, 1.2, 0.2)
+	rs.Activated:Connect(function() actions.respawn() end)
+
+	refreshDetail = function()
+		local m = MODMAP[selectedKey]
+		if not m or not detail.name then return end
+		local on = S[selectedKey] == true
+		detail.tileGlyph.Text = m.glyph
+		detail.hero.Text = m.glyph .. " " .. m.name
+		detail.name.Text = m.name
+		detail.cat.Text = (m.cat == "MOVE") and "Movement Module" or "Visual Module"
+		detail.type.Text = (m.cat == "MOVE") and "Movement" or "Visual"
+		detail.desc.Text = m.desc
+		detail.status.Text = on and "AKTIF" or "STANDBY"
+		detail.status.TextColor3 = on and GREEN or C.sub
+		local hasInput = (selectedKey == "speed" or selectedKey == "fly")
+		detail.input.Visible = hasInput
+		if selectedKey == "speed" then
+			detail.value.Text = tostring(V.speed)
+			detail.hint.Text = "1-1000"
+			if not detail.input:IsFocused() then detail.input.Text = tostring(V.speed) end
+		elseif selectedKey == "fly" then
+			detail.value.Text = tostring(V.fly)
+			detail.hint.Text = "1-5000"
+			if not detail.input:IsFocused() then detail.input.Text = tostring(V.fly) end
+		else
+			detail.value.Text = "-"
+		end
+		detail.btn.Text = on and "MATIKAN" or "AKTIFKAN"
+		for k in pairs(rowsUI) do updateRow(k) end
+	end
+
+	-- PANEL KANAN : pengaturan UI (warna cepat, efek, slider)
+	local rc = makeCard(home, ICON.gear, "PENGATURAN UI", "Warna & efek", UDim2.fromOffset(RX, 0), UDim2.fromOffset(RW, CH))
+	makeText(rc, "Warna Tema", UDim2.fromOffset(10, 46), UDim2.fromOffset(RW - 20, 14), 10, C.sub, Enum.Font.Code)
+	local quick = {1, 4, 7, 10, 13, 16, 19, 22}
+	local qsw = 19
+	for i, pi in ipairs(quick) do
+		local p = PRESETS[pi]
+		local b = new("TextButton", {
+			Position = UDim2.fromOffset(8 + (i - 1) * (qsw + 4), 62), Size = UDim2.fromOffset(qsw, 22),
+			BackgroundColor3 = p[2], BorderSizePixel = 0, Text = "", AutoButtonColor = true,
+		}, rc)
+		b:SetAttribute("NoTheme", true)
+		corner(b, 5)
+		local st = new("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = 2, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, b)
+		st:SetAttribute("NoTheme", true)
+		local th = p[2]:ToHSV()
+		table.insert(swatches, {stroke = st, hue = th})
+		b.Activated:Connect(function()
+			applyTheme(th)
+			saveTheme()
+			setInfo("Warna UI: " .. p[1])
+		end)
+	end
+	makeSwitchRow(rc, "rgb", ICON.rainbow, "Efek RGB", 8, 92, RW - 16, 26)
+	makeSwitchRow(rc, "blink", ICON.spark, "Kedip", 8, 122, RW - 16, 26)
+	makeSwitchRow(rc, "spin", ICON.rotate, "Putar", 8, 152, RW - 16, 26)
+	makeSwitchRow(rc, "sweep", ICON.swap, "Geser Warna", 8, 182, RW - 16, 26)
+	addFxSliders(rc, RW, 244, 292)
+	makeSetButton(rc, "RESET UKURAN (100%)", UDim2.fromOffset(8, 316), UDim2.fromOffset(RW - 16, 26), function()
+		userScale = 1
+		syncInputs("size", 100)
+		updateLayout()
+		saveTheme()
+		setInfo("Ukuran panel: 100%")
+	end)
+
+	-- Halaman Kredit
+	local cp = newPage("credit")
+	local kc = makeCard(cp, ICON.crown, "KREDIT", "Pembuat & versi script", UDim2.fromOffset(0, 0), UDim2.fromOffset(330, 170))
+	makeText(kc, "DeRz Hub", UDim2.fromOffset(12, 56), UDim2.fromOffset(300, 28), 22, C.text, Enum.Font.GothamBlack)
+	makeText(kc, "DeRz Hub V2.5  |  Mobile Edition", UDim2.fromOffset(12, 88), UDim2.fromOffset(306, 16), 11, C.sub, Enum.Font.Code)
+	makeText(kc, "Pembuat:  DeRz Ganteng", UDim2.fromOffset(12, 112), UDim2.fromOffset(306, 18), 13, C.text, Enum.Font.GothamBold, Enum.TextXAlignment.Left)
+	makeText(kc, "Developer DeRz", UDim2.fromOffset(12, 138), UDim2.fromOffset(306, 18), 12, C.neon, Enum.Font.GothamBold, Enum.TextXAlignment.Right)
+
+	local ac = makeCard(cp, ICON.user, "AKSES PENGGUNA", "Semua orang bisa memakai script", UDim2.fromOffset(338, 0), UDim2.fromOffset(330, 170))
+	makeText(ac, "Username:  " .. tostring(player.Name), UDim2.fromOffset(12, 60), UDim2.fromOffset(306, 18), 13, C.text, Enum.Font.GothamMedium, Enum.TextXAlignment.Left, true)
+	local pill = frame(ac, UDim2.fromOffset(12, 92), UDim2.fromOffset(96, 24), C.badgeOn, 12)
+	stroke(pill, C.neon, 1, 0.2)
+	makeText(pill, ROLE_LABEL[role], UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 11, C.white, Enum.Font.GothamBlack, Enum.TextXAlignment.Center, true)
+
+	local gc = makeCard(cp, ICON.info, "PANDUAN", "Cara memakai DeRz Hub", UDim2.fromOffset(0, 178), UDim2.fromOffset(CW, 174))
+	local body = makeText(gc, "Speed: 1-1000  |  Fly Speed: 1-5000. Pilih modul di HOME, ketik angkanya di panel tengah lalu tekan Enter / ketuk di luar kolom.\nGeser bar atas untuk memindahkan panel.\nTombol - membuka Mode Mini, tombol X menutup panel.\nTombol DERZ HUB (saat panel ditutup) membuka panel lagi.\nRESPAWN = karakter langsung respawn, modul yang aktif menyala lagi otomatis.\nTELEPORT (panel bawah) = SIMPAN untuk menyimpan posisi P1-P10, TP untuk pindah ke posisi itu.\nPanel kanan di HOME = pengaturan cepat. Pilihan warna lengkap, warna RGB & efek ada di menu WARNA.", UDim2.fromOffset(12, 52), UDim2.fromOffset(CW - 24, 114), 11, C.sub, Enum.Font.Code)
+	body.TextWrapped = true
+	body.TextYAlignment = Enum.TextYAlignment.Top
+
+	-- Halaman Log
+	local logP = newPage("log")
+	local lc = makeCard(logP, ICON.log, "SYSTEM LOG", "Riwayat aktivitas (60 terakhir)", UDim2.fromOffset(0, 0), UDim2.fromOffset(CW, CH))
+	makeSetButton(lc, "CLEAR LOG", UDim2.new(1, -112, 0, 10), UDim2.fromOffset(104, 28), function()
+		table.clear(logEntries)
+		refreshLog()
+	end)
+	local sf = new("ScrollingFrame", {
+		Position = UDim2.fromOffset(8, 52), Size = UDim2.fromOffset(CW - 16, CH - 60),
+		BackgroundColor3 = C.field, BorderSizePixel = 0, ScrollBarThickness = 4,
+		ScrollBarImageColor3 = C.neon, AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+	}, lc)
+	corner(sf, 6)
+	fullLogLabel = new("TextLabel", {
+		BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 6), Size = UDim2.new(1, -16, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y, RichText = true, TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+		TextSize = 12, Font = Enum.Font.Code, TextColor3 = C.text, Text = "",
+	}, sf)
+end
+task.wait()
+
+-- ===== PENGATURAN (WARNA) =====
+local function commitHue(box)
+	local n = tonumber(box.Text)
+	if not n or n < 0 or n > 360 then
+		setInfo("Hue harus angka 0-360")
+		box.Text = tostring(math.floor(staticHue * 360 + 0.5) % 360)
+		return
+	end
+	applyTheme((n % 360) / 360)
+	saveTheme()
+	setInfo("Warna UI diganti (Hue " .. tostring(n) .. ")")
+end
+
+local rgbStatusLabel
+local rgbStrokes = {}
+local function refreshRgbPicks()
+	for _, st in pairs(rgbStrokes) do st.Transparency = 1 end
+	local names = {}
+	for _, k in ipairs(rgbOrder) do
+		if rgbStrokes[k] then rgbStrokes[k].Transparency = 0 end
+		table.insert(names, PRESETS[k][1])
+	end
+	if rgbStatusLabel then
+		local n = #rgbOrder
+		if n == 0 then
+			rgbStatusLabel.Text = "Terpilih: SEMUA warna (pelangi penuh)"
+		elseif n == 1 then
+			rgbStatusLabel.Text = "Terpilih: " .. names[1] .. " (1 warna = warna tetap)"
+		elseif n <= 5 then
+			rgbStatusLabel.Text = "Terpilih: " .. table.concat(names, " > ") .. " (" .. n .. " warna)"
+		else
+			rgbStatusLabel.Text = "Terpilih: " .. n .. " warna"
+		end
+	end
+end
+
+local function buildThemeCard(parent, pos, w, h)
+	local card = makeCard(parent, ICON.palette, "PENGATURAN UI", "Warna Tema (" .. #PRESETS .. " warna)", pos, UDim2.fromOffset(w, h))
+	local cols = 8
+	local sw = math.floor((w - 16 - (cols - 1) * 6) / cols)
+	for i, p in ipairs(PRESETS) do
+		local col = (i - 1) % cols
+		local rowIdx = math.floor((i - 1) / cols)
+		local b = new("TextButton", {
+			Position = UDim2.fromOffset(8 + col * (sw + 6), 50 + rowIdx * 36), Size = UDim2.fromOffset(sw, 30),
+			BackgroundColor3 = p[2], BorderSizePixel = 0, Text = p[1], TextColor3 = Color3.new(1, 1, 1),
+			TextSize = 10, Font = Enum.Font.GothamBold, AutoButtonColor = true,
+			TextStrokeTransparency = 0.5,
+		}, card)
+		b:SetAttribute("NoTheme", true)
+		corner(b, 6)
+		local st = new("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = 2, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, b)
+		st:SetAttribute("NoTheme", true)
+		local th = p[2]:ToHSV()
+		table.insert(swatches, {stroke = st, hue = th})
+		b.Activated:Connect(function()
+			applyTheme(th)
+			saveTheme()
+			setInfo("Warna UI: " .. p[1])
+		end)
+	end
+	makeText(card, "Warna kustom (Hue 0-360)", UDim2.fromOffset(10, 230), UDim2.fromOffset(w - 20, 14), 10, C.sub, Enum.Font.Code)
+	hueBox = makeInputRow(card, "hue", math.floor(baseHue * 360 + 0.5) % 360, 8, 246, w - 74, 52, 28, commitHue)
+	hueBox.PlaceholderText = "0-360"
+	makeSetButton(card, "RESET WARNA", UDim2.fromOffset(8, 282), UDim2.fromOffset(w - 16, 28), function()
+		applyTheme(baseHue)
+		saveTheme()
+		setInfo("Warna UI dikembalikan ke ungu")
+	end)
+	return card
+end
+
+local function buildFxCard(parent, pos, w, h)
+	local card = makeCard(parent, ICON.rainbow, "EFEK & UKURAN", "Efek warna, kecepatan efek, ukuran panel", pos, UDim2.fromOffset(w, h))
+	local cw = math.floor((w - 16 - 6 * 3) / 4)
+	makeSwitchRow(card, "rgb", ICON.rainbow, "Efek RGB", 8, 50, cw, 36)
+	makeSwitchRow(card, "blink", ICON.spark, "Kedip", 8 + (cw + 6), 50, cw, 36)
+	makeSwitchRow(card, "spin", ICON.rotate, "Putar", 8 + (cw + 6) * 2, 50, cw, 36)
+	makeSwitchRow(card, "sweep", ICON.swap, "Geser Warna", 8 + (cw + 6) * 3, 50, cw, 36)
+	local desc = makeText(card, "RGB = ganti-ganti warna  |  Kedip = berkedip pelan  |  Putar = border berputar  |  Geser Warna = cahaya menyapu kiri-kanan di semua UI", UDim2.fromOffset(10, 90), UDim2.fromOffset(w - 20, 26), 10, C.sub, Enum.Font.Code)
+	desc.TextWrapped = true
+	desc.TextYAlignment = Enum.TextYAlignment.Top
+	addFxSliders(card, w, 148, 196)
+	makeSetButton(card, "RESET UKURAN (100%)", UDim2.fromOffset(8, 212), UDim2.fromOffset(w - 16, 22), function()
+		userScale = 1
+		syncInputs("size", 100)
+		updateLayout()
+		saveTheme()
+		setInfo("Ukuran panel: 100%")
+	end)
+	return card
+end
+
+local function buildRgbCard(parent, pos, w, h)
+	local card = makeCard(parent, ICON.rainbow, "PILIHAN WARNA RGB", "Pencet warna untuk RGB (2, 3, 4... atau semua)", pos, UDim2.fromOffset(w, h))
+	local function togglePick(k)
+		local at
+		for i, v in ipairs(rgbOrder) do
+			if v == k then at = i break end
+		end
+		if at then table.remove(rgbOrder, at) else table.insert(rgbOrder, k) end
+		refreshRgbPicks()
+		saveTheme()
+		if #rgbOrder == 0 then setInfo("RGB: semua warna") else setInfo("RGB: " .. #rgbOrder .. " warna dipilih") end
+	end
+	local cols = 8
+	local sw = math.floor((w - 16 - (cols - 1) * 6) / cols)
+	for i, pr in ipairs(PRESETS) do
+		local col = (i - 1) % cols
+		local rowIdx = math.floor((i - 1) / cols)
+		local b = new("TextButton", {
+			Position = UDim2.fromOffset(8 + col * (sw + 6), 50 + rowIdx * 36), Size = UDim2.fromOffset(sw, 30),
+			BackgroundColor3 = pr[2], BorderSizePixel = 0, Text = pr[1], TextColor3 = Color3.new(1, 1, 1),
+			TextSize = 10, Font = Enum.Font.GothamBold, AutoButtonColor = true,
+			TextStrokeTransparency = 0.5,
+		}, card)
+		b:SetAttribute("NoTheme", true)
+		corner(b, 6)
+		local st = new("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = 2, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, b)
+		st:SetAttribute("NoTheme", true)
+		rgbStrokes[i] = st
+		b.Activated:Connect(function() togglePick(i) end)
+	end
+	rgbStatusLabel = makeText(card, "", UDim2.fromOffset(10, 230), UDim2.fromOffset(w - 20, 16), 10, C.sub, Enum.Font.Code)
+	rgbStatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	makeSetButton(card, "SEMUA WARNA (PELANGI PENUH)", UDim2.fromOffset(8, 252), UDim2.fromOffset(w - 16, 28), function()
+		table.clear(rgbOrder)
+		refreshRgbPicks()
+		saveTheme()
+		setInfo("RGB: semua warna")
+	end)
+	refreshRgbPicks()
+	return card
+end
+
+do
+	local settingsP = new("ScrollingFrame", {
+		Name = "settings", Size = UDim2.fromOffset(CW, CH), BackgroundTransparency = 1, BorderSizePixel = 0,
+		Visible = false, CanvasSize = UDim2.fromOffset(0, 874), ScrollBarThickness = 4,
+		ScrollBarImageColor3 = C.neon, ScrollingDirection = Enum.ScrollingDirection.Y,
+	}, content)
+	pages.settings = settingsP
+	buildThemeCard(settingsP, UDim2.fromOffset(0, 0), CW - 8, 322)
+	task.wait()
+	buildFxCard(settingsP, UDim2.fromOffset(0, 330), CW - 8, 240)
+	buildRgbCard(settingsP, UDim2.fromOffset(0, 578), CW - 8, 288)
+
+end
+task.wait()
+
+-- ===== TELEPORT (bawah, 10 slot) =====
+do
+	local lp = frame(main, UDim2.fromOffset(8, 428), UDim2.fromOffset(784, 94), C.card, 8)
+	addSweep(lp, 8)
+	addSpin(stroke(lp, C.line, 1.2, 0.1))
+	makeText(lp, ICON.pin .. "  TELEPORT (" .. TP_SLOTS .. " POSISI)", UDim2.fromOffset(12, 4), UDim2.fromOffset(220, 18), 12, C.text, Enum.Font.GothamBold)
+	X.tpInfo = makeText(lp, "Belum ada posisi tersimpan", UDim2.fromOffset(240, 4), UDim2.fromOffset(320, 18), 10, C.sub, Enum.Font.Code)
+	makeSetButton(lp, "KE SPAWN", UDim2.new(1, -112, 0, 4), UDim2.fromOffset(104, 20), function() actions.tpSpawn() end)
+	for i = 1, TP_SLOTS do
+		local col = (i - 1) % 5
+		local rowIdx = math.floor((i - 1) / 5)
+		local cell = frame(lp, UDim2.fromOffset(8 + col * 154, 27 + rowIdx * 33), UDim2.fromOffset(148, 29), C.row, 6)
+		addSweep(cell, 6)
+		stroke(cell, C.line, 1, 0.3)
+		local lbl = makeText(cell, "P" .. i, UDim2.fromOffset(6, 0), UDim2.fromOffset(32, 29), 11, C.sub, Enum.Font.GothamBold)
+		lbl:SetAttribute("NoTheme", true)
+		X.slotLabel[i] = lbl
+		makeSetButton(cell, "SIMPAN", UDim2.fromOffset(38, 3), UDim2.fromOffset(60, 23), function() actions.savePos(i) end)
+		makeSetButton(cell, "TP", UDim2.fromOffset(102, 3), UDim2.fromOffset(40, 23), function() actions.tpSaved(i) end)
+	end
+end
+task.wait()
+
+-- ===== MINI MODE =====
+do
+	local mini = new("Frame", {
+		Name = "MiniPanel", Size = UDim2.fromOffset(MINI_W, MINI_H),
+		BackgroundColor3 = C.white, BorderSizePixel = 0, Active = true,
+	}, miniHolder)
+	corner(mini, 10)
+	addSpin(stroke(mini, C.neon, 2, 0))
+	gradient(mini, Color3.fromRGB(22, 14, 66), Color3.fromRGB(8, 6, 28), 90)
+	addSweep(mini, 10)
+	miniScale = new("UIScale", {Scale = 1}, mini)
+
+	local mHeader = frame(mini, UDim2.fromOffset(5, 5), UDim2.fromOffset(MINI_W - 10, 38), C.white, 6)
+	gradient(mHeader, Color3.fromRGB(30, 20, 84), Color3.fromRGB(12, 8, 40), 90)
+	addSweep(mHeader, 6)
+	addSpin(stroke(mHeader, C.line, 1.2, 0.15))
+	local crownBtn = new("TextButton", {
+		Position = UDim2.fromOffset(6, 4), Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 1,
+		Text = ICON.crown, TextColor3 = C.cyan, TextSize = 20, Font = Enum.Font.GothamBold,
+	}, mHeader)
+	local mTitle = makeText(mHeader, "", UDim2.fromOffset(40, 0), UDim2.fromOffset(108, 38), 15, C.white, Enum.Font.GothamBlack)
+	rich(mTitle, function()
+		return 'DeRz <font color="' .. hex(C.neon) .. '">Hub</font> V2.5'
+	end)
+	local expandBtn = new("TextButton", {
+		Position = UDim2.fromOffset(152, 6), Size = UDim2.fromOffset(28, 26),
+		BackgroundColor3 = C.badgeOn, BorderSizePixel = 0, Text = "+", TextColor3 = C.white,
+		TextSize = 20, Font = Enum.Font.GothamBold, AutoButtonColor = true,
+	}, mHeader)
+	corner(expandBtn, 6)
+	local miniClose = new("TextButton", {
+		Position = UDim2.fromOffset(186, 6), Size = UDim2.fromOffset(28, 26),
+		BackgroundColor3 = RED, BorderSizePixel = 0, Text = "X", TextColor3 = C.white,
+		TextSize = 14, Font = Enum.Font.GothamBold, AutoButtonColor = true,
+	}, mHeader)
+	miniClose:SetAttribute("NoTheme", true)
+	corner(miniClose, 6)
+
+	local miniItems = {
+		{"speed", ICON.speed, "Speed"},
+		{"jump", ICON.jump, "Jump"},
+		{"noclip", ICON.noclip, "Noclip"},
+		{"fly", ICON.fly, "Fly"},
+		{"bright", ICON.bright, "Bright"},
+		{"fog", ICON.fog, "Fog"},
+		{"lamp", ICON.lamp, "Lamp"},
+		{"shadow", ICON.shadow, "Shadow"},
+	}
+	for i, item in ipairs(miniItems) do
+		local col = (i - 1) % 4
+		local rowIdx = math.floor((i - 1) / 4)
+		makeMiniTile(mini, item[1], item[2], item[3], 9 + col * 56, 52 + rowIdx * 64)
+	end
+	makeText(mini, "Ketuk ikon untuk ON / OFF", UDim2.fromOffset(0, 182), UDim2.fromOffset(MINI_W, 14), 10, C.sub, Enum.Font.Code, Enum.TextXAlignment.Center)
+	makeStatPill(mini, UDim2.fromOffset(9, 204), UDim2.fromOffset(104, 28), "FPS --", false)
+	makeStatPill(mini, UDim2.fromOffset(119, 204), UDim2.fromOffset(108, 28), "PING --ms", true)
+	local miniRespawn = new("TextButton", {
+		Position = UDim2.fromOffset(9, 238), Size = UDim2.fromOffset(218, 28),
+		BackgroundColor3 = C.badgeOn, BorderSizePixel = 0, Text = ICON.rotate .. " RESPAWN",
+		TextColor3 = C.white, TextSize = 13, Font = Enum.Font.GothamBold, AutoButtonColor = true,
+	}, mini)
+	corner(miniRespawn, 6)
+	miniRespawn.Activated:Connect(function() actions.respawn() end)
+
+	openBtn = new("TextButton", {
+		Name = "OpenButton", Visible = false,
+		Position = UDim2.fromOffset(12, 70), Size = UDim2.fromOffset(88, 24),
+		BackgroundColor3 = Color3.fromRGB(16, 12, 46), BorderSizePixel = 0,
+		Text = ICON.crown .. " DERZ HUB", TextColor3 = C.white, TextSize = 10,
+		Font = Enum.Font.GothamBold, AutoButtonColor = true,
+	}, gui)
+	corner(openBtn, 12)
+	addSweep(openBtn, 12)
+	addSpin(stroke(openBtn, C.cyan, 1.4, 0))
+
+	makeDraggable(miniHolder, mini)
+	local openDrag = makeDraggable(openBtn, openBtn)
+	miniClose.Activated:Connect(function() setMode("closed") end)
+	crownBtn.Activated:Connect(function() setMode("full") end)
+	expandBtn.Activated:Connect(function() setMode("full") end)
+	openBtn.Activated:Connect(function()
+		if openDrag.moved then return end
+		setMode(lastMode)
+	end)
+end
+
+local function viewportSize()
+	local cam = workspace.CurrentCamera
+	return cam and cam.ViewportSize or Vector2.new(1280, 720)
+end
+local function clampHolder(holder)
+	local vp = viewportSize()
+	local w, h = holder.Size.X.Offset, holder.Size.Y.Offset
+	holder.Position = UDim2.fromOffset(
+		math.clamp(holder.Position.X.Offset, 0, math.max(0, vp.X - w)),
+		math.clamp(holder.Position.Y.Offset, 0, math.max(0, vp.Y - h))
+	)
+end
+updateLayout = function()
+	local vp = viewportSize()
+	local base = math.clamp(math.min(vp.X * 0.94 / FULL_W, vp.Y * 0.92 / FULL_H, 1), 0.4, 1)
+	local s = base * userScale
+	fullScale.Scale, miniScale.Scale = s, s
+	fullHolder.Size = UDim2.fromOffset(FULL_W * s, FULL_H * s)
+	miniHolder.Size = UDim2.fromOffset(MINI_W * s, MINI_H * s)
+	clampHolder(fullHolder)
+	clampHolder(miniHolder)
+end
+setMode = function(newMode)
+	local shown = (mode == "full" and fullHolder) or (mode == "mini" and miniHolder) or nil
+	if shown then
+		if newMode == "mini" then miniHolder.Position = shown.Position end
+		if newMode == "full" then fullHolder.Position = shown.Position end
+	end
+	mode = newMode
+	if newMode ~= "closed" then lastMode = newMode end
+	fullHolder.Visible = (newMode == "full")
+	miniHolder.Visible = (newMode == "mini")
+	openBtn.Visible = (newMode == "closed")
+	updateLayout()
+	if catchUp then catchUp() end
+end
+
+local viewportConnection
+local function watchCamera()
+	if viewportConnection then viewportConnection:Disconnect(); viewportConnection = nil end
+	local cam = workspace.CurrentCamera
+	if cam then viewportConnection = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateLayout) end
+end
+watchCamera()
+track(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+	watchCamera()
+	task.defer(updateLayout)
+end))
+updateLayout()
+do
+	local vp = viewportSize()
+	local startPos = UDim2.fromOffset(
+		math.max(0, (vp.X - fullHolder.Size.X.Offset) / 2),
+		math.max(0, (vp.Y - fullHolder.Size.Y.Offset) / 2)
+	)
+	fullHolder.Position = startPos
+	miniHolder.Position = startPos
+end
+showPage("home")
+setMode("full")
+
+-- ===== TEMA & EFEK =====
+local THEME_FILE = "DeRzHub_Theme.txt"
+local themeRecords = {}
+local themeStamp, curShift = 0, 0
+local THEME_INTERVAL = 1 / 24 -- RGB/Kedip diperbarui 24x per detik (cukup halus, jauh lebih ringan)
+local sweepBuckets, spinBuckets = {}, {}
+
+-- Grup = bagian UI mana elemen itu berada (full / mini / open / nama halaman).
+-- Efek hanya dijalankan untuk grup yang sedang terlihat.
+local function groupOf(inst)
+	local p = inst
+	while p and p ~= gui do
+		if p == miniHolder then return "mini" end
+		if p == openBtn then return "open" end
+		for name, page in pairs(pages) do
+			if p == page then return name end
+		end
+		if p == fullHolder then return "full" end
+		p = p.Parent
+	end
+	return "_"
+end
+local function groupVisible(g)
+	if g == "_" or g == nil then return true end
+	if g == "full" then return mode == "full" end
+	if g == "mini" then return mode == "mini" end
+	if g == "open" then return mode == "closed" end
+	return mode == "full" and currentPage == g
+end
+local function buildBuckets(list)
+	local b = {}
+	for _, g in ipairs(list) do
+		local k = groupOf(g)
+		b[k] = b[k] or {}
+		table.insert(b[k], g)
+	end
+	return b
+end
+
+local function shiftColor(c, s)
+	if s == 0 and valueMul == 1 then return c end
+	local h, sat, v = c:ToHSV()
+	if sat < 0.2 then return c end
+	return Color3.fromHSV((h + s) % 1, sat, math.clamp(v * valueMul, 0, 1))
+end
+-- versi cache: HSV dihitung sekali saat rekam, bukan tiap frame
+local function hsvOf(c)
+	local h, s, v = c:ToHSV()
+	if s < 0.2 then return nil end
+	return {h, s, v}
+end
+local function sh(c, e, s)
+	if not e or (s == 0 and valueMul == 1) then return c end
+	return Color3.fromHSV((e[1] + s) % 1, e[2], math.clamp(e[3] * valueMul, 0, 1))
+end
+local function recordTheme()
+	table.clear(themeRecords)
+	for _, inst in ipairs(gui:GetDescendants()) do
+		if not inst:GetAttribute("NoTheme") then
+			local rec
+			if inst:IsA("GuiObject") then
+				rec = {inst = inst, bg = inst.BackgroundColor3}
+				rec.bgE = hsvOf(rec.bg)
+				if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
+					rec.tx = inst.TextColor3
+					rec.txE = hsvOf(rec.tx)
+				end
+				if inst:IsA("TextBox") then
+					rec.ph = inst.PlaceholderColor3
+					rec.phE = hsvOf(rec.ph)
+				end
+			elseif inst:IsA("UIStroke") then
+				rec = {inst = inst, st = inst.Color}
+				rec.stE = hsvOf(rec.st)
+			elseif inst:IsA("UIGradient") then
+				rec = {inst = inst, seq = inst.Color, pts = {}}
+				for _, kp in ipairs(inst.Color.Keypoints) do
+					table.insert(rec.pts, {t = kp.Time, c = kp.Value, e = hsvOf(kp.Value)})
+				end
+			end
+			if rec then
+				rec.g = groupOf(inst)
+				rec.stamp = -1
+				table.insert(themeRecords, rec)
+			end
+		end
+	end
+	sweepBuckets = buildBuckets(sweepGrads)
+	spinBuckets = buildBuckets(spinGrads)
+	for _, item in ipairs(richList) do item.g = groupOf(item.label) end
+end
+local function applyRec(rec, s)
+	local inst = rec.inst
+	if not inst or not inst.Parent then return end
+	if rec.bg then inst.BackgroundColor3 = sh(rec.bg, rec.bgE, s) end
+	if rec.tx then inst.TextColor3 = sh(rec.tx, rec.txE, s) end
+	if rec.ph then inst.PlaceholderColor3 = sh(rec.ph, rec.phE, s) end
+	if rec.st then inst.Color = sh(rec.st, rec.stE, s) end
+	if rec.seq then
+		local pts, src = {}, rec.pts
+		for i = 1, #src do
+			local k = src[i]
+			pts[i] = ColorSequenceKeypoint.new(k.t, sh(k.c, k.e, s))
+		end
+		inst.Color = ColorSequence.new(pts)
+	end
+end
+local function refreshRich()
+	for _, item in ipairs(richList) do
+		if groupVisible(item.g) then
+			local txt = item.fn()
+			if item.label.Text ~= txt then item.label.Text = txt end
+		end
+	end
+end
+local function resyncAll()
+	for key, list in pairs(toggleWidgets) do
+		local on = S[key] == true
+		for _, setter in ipairs(list) do setter(on) end
+	end
+	updateCount()
+	refreshTabs()
+	if refreshDetail then refreshDetail() end
+	paintPage(currentPage)
+end
+applyTheme = function(targetHue, anim)
+	if not anim then staticHue = targetHue end
+	local s = (targetHue - baseHue) % 1
+	if s < 0.0005 or s > 0.9995 then s = 0 end
+	curShift = s
+	themeStamp = themeStamp + 1
+	for k, v in pairs(baseC) do C[k] = shiftColor(v, s) end
+	for i = 1, #themeRecords do
+		local rec = themeRecords[i]
+		if groupVisible(rec.g) then
+			applyRec(rec, s)
+			rec.stamp = themeStamp
+		end
+	end
+	refreshRich()
+	resyncAll()
+	if pages.settings then pages.settings.ScrollBarImageColor3 = C.neon end
+	if anim then return end
+	for _, sw in ipairs(swatches) do
+		local diff = math.abs(sw.hue - targetHue)
+		diff = math.min(diff, 1 - diff)
+		sw.stroke.Transparency = (diff < 0.012) and 0 or 1
+	end
+	if hueBox then hueBox.Text = tostring(math.floor(targetHue * 360 + 0.5) % 360) end
+end
+-- Saat halaman/mode berganti: warnai bagian yang tadinya tersembunyi (dilewati saat RGB jalan)
+catchUp = function()
+	local any = false
+	for i = 1, #themeRecords do
+		local rec = themeRecords[i]
+		if rec.stamp ~= themeStamp and groupVisible(rec.g) then
+			applyRec(rec, curShift)
+			rec.stamp = themeStamp
+			any = true
+		end
+	end
+	if any then
+		refreshRich()
+		resyncAll()
+	end
+end
+saveTheme = function()
+	pcall(function()
+		writefile(THEME_FILE, string.format("%.5f,%d,%d,%d,%d,%d,%s,%d", staticHue, S.rgb and 1 or 0, S.blink and 1 or 0, S.spin and 1 or 0, fxSpeed, math.floor(userScale * 100 + 0.5), "p" .. table.concat(rgbOrder, "-"), S.sweep and 1 or 0))
+	end)
+end
+local function loadTheme()
+	local ok, data = pcall(function()
+		if isfile and isfile(THEME_FILE) then return readfile(THEME_FILE) end
+		return nil
+	end)
+	if ok and data then
+		local parts = string.split(tostring(data), ",")
+		local n = tonumber(parts[1])
+		if n and n >= 0 and n <= 1 then
+			S.rgb = parts[2] == "1"
+			S.blink = parts[3] == "1"
+			S.spin = parts[4] == "1"
+			local sp = tonumber(parts[5])
+			if sp then fxSpeed = math.clamp(math.floor(sp), 1, 20) end
+			local sz = tonumber(parts[6])
+			if sz then userScale = math.clamp(math.floor(sz), 30, 150) / 100 end
+			local rp = parts[7]
+			if rp and string.sub(rp, 1, 1) == "p" then
+				table.clear(rgbOrder)
+				local seen = {}
+				for idx in string.gmatch(rp, "%d+") do
+					local k = tonumber(idx)
+					if k and k >= 1 and k <= #PRESETS and not seen[k] then
+						seen[k] = true
+						table.insert(rgbOrder, k)
+					end
+				end
+			end
+			if parts[8] == "0" then
+				S.sweep = false
+			elseif parts[8] == "1" then
+				S.sweep = true
+			end
+			return n
+		end
+	end
+	return nil
+end
+
+local fxAccum = 0
+local rgbPhase, blinkPhase, spinRot = 0, math.pi / 2, 0
+local sweepPhase, sweepVec = 0, Vector2.new(-1, 0)
+local function rgbHue()
+	local n = #rgbOrder
+	if n == 0 then return (staticHue + rgbPhase) % 1 end
+	if n == 1 then return (PRESETS[rgbOrder[1]][2]:ToHSV()) end
+	local p = rgbPhase * n
+	local idx = math.floor(p)
+	local t = math.clamp((p - idx - 0.7) / 0.3, 0, 1)
+	t = t * t * (3 - 2 * t)
+	local h1 = PRESETS[rgbOrder[idx % n + 1]][2]:ToHSV()
+	local h2 = PRESETS[rgbOrder[(idx + 1) % n + 1]][2]:ToHSV()
+	local d = ((h2 - h1 + 0.5) % 1) - 0.5
+	return (h1 + d * t) % 1
+end
+local fxNames = {rgb = "RGB", blink = "Kedip Pelan", spin = "Putar Pelan"}
+local function setSpinState()
+	for _, g in ipairs(spinGrads) do
+		g.Enabled = S.spin
+		if not S.spin then g.Rotation = 0 end
+	end
+end
+local function refreshFx()
+	setSpinState()
+	if not S.rgb and not S.blink then
+		valueMul = 1
+		applyTheme(staticHue)
+	end
+end
+local function toggleFx(key)
+	if key == "rgb" then
+		S.rgb = not S.rgb
+		if S.rgb then rgbPhase = 0 end
+	elseif key == "blink" then
+		S.blink = not S.blink
+		if S.blink then blinkPhase = math.pi / 2 end
+	else
+		S.spin = not S.spin
+	end
+	syncToggle(key)
+	refreshFx()
+	saveTheme()
+	setInfo(fxNames[key] .. " " .. (S[key] and "ON" or "OFF"))
+end
+actions.rgb = function() toggleFx("rgb") end
+actions.blink = function() toggleFx("blink") end
+actions.spin = function() toggleFx("spin") end
+actions.sweep = function()
+	S.sweep = not S.sweep
+	setSweepState()
+	syncToggle("sweep")
+	saveTheme()
+	setInfo("GESER WARNA " .. (S.sweep and "ON" or "OFF"))
+end
+
+recordTheme()
+applyTheme(loadTheme() or baseHue)
+syncInputs("fx", fxSpeed)
+syncInputs("size", math.floor(userScale * 100 + 0.5))
+updateLayout()
+setSpinState()
+setSweepState()
+
+track(RunService.RenderStepped:Connect(function(dt)
+	-- kalau panel ditutup (hanya tombol DERZ HUB), semua efek berat berhenti total
+	if mode == "closed" then
+		if S.rgb then rgbPhase = (rgbPhase + dt * 0.03 * fxSpeed) % 1 end
+		if S.blink then blinkPhase = (blinkPhase + dt * 0.08 * fxSpeed * math.pi * 2) % (math.pi * 2) end
+		return
+	end
+	if S.spin then
+		spinRot = (spinRot + dt * 12 * fxSpeed) % 360
+		for grp, list in pairs(spinBuckets) do
+			if groupVisible(grp) then
+				for i = 1, #list do list[i].Rotation = spinRot end
+			end
+		end
+	end
+	if S.sweep then
+		sweepPhase = (sweepPhase + dt * 0.15 * fxSpeed) % 2
+		local x = (sweepPhase < 1) and sweepPhase or (2 - sweepPhase)
+		x = 0.5 - 0.5 * math.cos(math.pi * x)
+		sweepVec = Vector2.new(-1 + 2 * x, 0)
+		for grp, list in pairs(sweepBuckets) do
+			if groupVisible(grp) then
+				for i = 1, #list do list[i].Offset = sweepVec end
+			end
+		end
+	end
+	if S.rgb then rgbPhase = (rgbPhase + dt * 0.03 * fxSpeed) % 1 end
+	if S.blink then blinkPhase = (blinkPhase + dt * 0.08 * fxSpeed * math.pi * 2) % (math.pi * 2) end
+	if S.rgb or S.blink then
+		fxAccum = fxAccum + dt
+		if fxAccum >= THEME_INTERVAL then
+			fxAccum = 0
+			valueMul = S.blink and (0.4 + 0.6 * (0.5 + 0.5 * math.sin(blinkPhase))) or 1
+			applyTheme(S.rgb and rgbHue() or staticHue, true)
+		end
+	end
+end))
+
+-- ===== PING / FPS =====
+local pingItem
+local function readPingMs()
+	local ok, value = pcall(function()
+		if not pingItem or not pingItem.Parent then
+			local network = StatsService:FindFirstChild("Network")
+			local serverStats = network and network:FindFirstChild("ServerStatsItem")
+			pingItem = serverStats and serverStats:FindFirstChild("Data Ping")
+		end
+		if not pingItem then return nil end
+		return tonumber(pingItem:GetValue())
+	end)
+	if ok and value then return math.max(0, math.floor(value + 0.5)) end
+	local okString, textValue = pcall(function()
+		return StatsService.Network.ServerStatsItem["Data Ping"]:GetValueString()
+	end)
+	if okString and textValue then
+		local number = tonumber(string.match(textValue, "%d+"))
+		if number then return number end
+	end
+	return nil
+end
+local smoothedFps, perfElapsed = 0, 0
+track(RunService.RenderStepped:Connect(function(dt)
+	if dt <= 0 then return end
+	local instantFps = 1 / dt
+	if smoothedFps == 0 then
+		smoothedFps = instantFps
+	else
+		smoothedFps = smoothedFps * 0.82 + instantFps * 0.18
+	end
+	perfElapsed = perfElapsed + dt
+	if perfElapsed >= 0.6 then
+		perfElapsed = 0
+		if mode == "closed" then return end -- pill FPS/PING tidak terlihat, tidak perlu diupdate
+		local fpsVal = math.floor(smoothedFps + 0.5)
+		local fpsColor = fpsVal >= 45 and Color3.fromRGB(80, 200, 110) or (fpsVal >= 25 and Color3.fromRGB(255, 190, 50) or Color3.fromRGB(255, 80, 90))
+		local ping = readPingMs()
+		local pingText, pingColor = "PING --ms", Color3.fromRGB(150, 150, 150)
+		if ping then
+			pingText = "PING " .. tostring(ping) .. "ms"
+			if ping < 100 then
+				pingColor = Color3.fromRGB(80, 200, 110)
+			elseif ping < 200 then
+				pingColor = Color3.fromRGB(255, 190, 50)
+			else
+				pingColor = Color3.fromRGB(255, 80, 90)
+			end
+		end
+		for _, e in ipairs(perfFps) do
+			e.lbl.Text = "FPS " .. tostring(fpsVal)
+			e.dot.BackgroundColor3 = fpsColor
+		end
+		for _, e in ipairs(perfPing) do
+			e.lbl.Text = pingText
+			e.dot.BackgroundColor3 = pingColor
+		end
+	end
+end))
+
+track(player.CharacterAdded:Connect(function(char)
+	char:WaitForChild("Humanoid", 10)
+	char:WaitForChild("HumanoidRootPart", 10)
+	task.wait(0.5)
+	for _, hook in ipairs(respawnHooks) do pcall(hook) end
+	setInfo("Respawn selesai")
+end))
+
+gui.Destroying:Connect(function()
+	for _, fn in ipairs(cleanups) do pcall(fn) end
+	if viewportConnection then viewportConnection:Disconnect() end
+	for _, conn in ipairs(trackedConnections) do conn:Disconnect() end
+end)
+
+refreshLog()
+gui.Enabled = true -- UI selesai dibangun, tampilkan
+setInfo("DERZ HUB V2.5 siap digunakan")
+end)
+if not __ok then
+	warn("DERZ HUB error: " .. tostring(__err))
+	pcall(function()
+		local pg = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+		local g = Instance.new("ScreenGui")
+		g.Name = "DeRzError"
+		g.ResetOnSpawn = false
+		g.DisplayOrder = 999
+		g.Parent = pg
+		local t = Instance.new("TextLabel")
+		t.Size = UDim2.new(1, -20, 0, 90)
+		t.Position = UDim2.fromOffset(10, 10)
+		t.BackgroundColor3 = Color3.fromRGB(40, 0, 0)
+		t.TextColor3 = Color3.new(1, 1, 1)
+		t.TextWrapped = true
+		t.TextSize = 14
+		t.Text = "DERZ HUB error: " .. tostring(__err)
+		t.Parent = g
+		task.delay(20, function() g:Destroy() end)
+	end)
+end
